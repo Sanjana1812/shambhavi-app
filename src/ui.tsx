@@ -287,7 +287,7 @@ export const s = StyleSheet.create({
   stepper: { borderWidth: 1, borderColor: C.line, borderRadius: R.pill, backgroundColor: C.cream },
   stepBtn: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
   stepVal: { minWidth: 28, textAlign: 'center', fontFamily: F.label, fontSize: 15, color: C.ink },
-  footer: { backgroundColor: C.bar, borderTopWidth: 1, borderColor: C.line, paddingHorizontal: 18, paddingTop: 14 },
+  footer: { backgroundColor: C.bg, borderTopWidth: 1, borderColor: C.line, paddingHorizontal: 18, paddingTop: 14 },
   stat: { flex: 1, minWidth: 140, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: R.lg, padding: 14, gap: 4 },
   statVal: { fontFamily: F.price, fontSize: 20, color: C.ink },
   statLabel: { fontFamily: F.body, fontSize: 12, color: C.mute },
