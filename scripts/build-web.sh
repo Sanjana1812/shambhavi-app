@@ -11,6 +11,9 @@ grep -o '"\./assets/[^"]*"' pub/js/*.js | sort -u | tr -d '"' | grep -v -E 'vect
 # Vercel drops any folder named node_modules: move font/icon assets to assets/vendor
 mkdir -p pub/assets/vendor && cp -r pub/assets/node_modules/. pub/assets/vendor/ && rm -rf pub/assets/node_modules
 sed -i 's#"\./assets/node_modules/#"./assets/vendor/#g' pub/js/*.js
+# give the bundle a content-based name so long browser caching never serves a stale copy
+OLDJS=$(basename pub/js/*.js); NEWJS="app-$(md5sum pub/js/$OLDJS | cut -c1-12).js"
+mv "pub/js/$OLDJS" "pub/js/$NEWJS" && sed -i "s#./js/$OLDJS#./js/$NEWJS#" pub/index.html
 echo "built $(find pub -type f | wc -l) files"
 # standalone site (Vercel/Netlify): full-screen phone meta tags
 rm -rf site && cp -r pub site
