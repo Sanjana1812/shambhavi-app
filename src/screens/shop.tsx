@@ -18,7 +18,7 @@ export function ShopHeader({ navigation }: any) {
   const ins = useSafeAreaInsets();
   const count = useStore(s => cartCount(s.cart));
   return (
-    <View style={{ paddingTop: ins.top + 6, paddingHorizontal: 18, paddingBottom: 10, backgroundColor: C.bg, borderBottomWidth: 1, borderColor: C.line }}>
+    <View style={{ paddingTop: ins.top + 6, paddingHorizontal: 18, paddingBottom: 10, backgroundColor: C.bar, borderBottomWidth: 1, borderColor: C.line }}>
       <Row style={{ justifyContent: 'space-between' }}>
         <Logo size={25} />
         <Row gap={2}>
@@ -426,9 +426,9 @@ export function Checkout({ navigation }: any) {
         })}
       </View>
       {overLimit ? (
-        <Row gap={10} style={{ marginTop: 12, padding: 14, borderRadius: R.md, backgroundColor: '#F6E3B5', alignItems: 'flex-start' }}>
+        <Row gap={10} style={{ marginTop: 12, padding: 14, borderRadius: R.md, backgroundColor: C.goldSoft, alignItems: 'flex-start' }}>
           <Ionicons name="information-circle" size={20} color="#7A5410" />
-          <Small style={{ flex: 1, color: '#7A5410' }}>This order is {rupee(total - avail)} above your available credit. It will go to the admin for approval before it is packed.</Small>
+          <Small style={{ flex: 1, color: C.maroon }}>This order is {rupee(total - avail)} above your available credit. It will go to the admin for approval before it is packed.</Small>
         </Row>
       ) : null}
 
@@ -480,9 +480,9 @@ export function OrderPlaced({ navigation, route }: any) {
   const ins = useSafeAreaInsets();
   return (
     <View style={{ flex: 1, backgroundColor: C.bg, padding: 24, paddingTop: ins.top + 40, alignItems: 'center' }}>
-      <View style={{ width: 110, height: 110, borderRadius: 55, backgroundColor: pending ? '#F6E3B5' : C.greenBg, alignItems: 'center', justifyContent: 'center', marginBottom: 20 }}>
+      <View style={{ width: 110, height: 110, borderRadius: 55, backgroundColor: pending ? C.goldSoft : C.greenBg, alignItems: 'center', justifyContent: 'center', marginBottom: 20 }}>
         <View style={{ position: 'absolute', width: 140, height: 140, borderRadius: 70, borderWidth: 1, borderStyle: 'dashed', borderColor: C.gold }} />
-        <Ionicons name={pending ? 'hourglass-outline' : 'checkmark'} size={54} color={pending ? '#7A5410' : C.green} />
+        <Ionicons name={pending ? 'hourglass-outline' : 'checkmark'} size={54} color={pending ? C.maroon : C.green} />
       </View>
       <Eyebrow>{o.orderNo}</Eyebrow>
       <H1 style={{ textAlign: 'center', fontSize: 28 }}>{pending ? 'Sent for approval' : 'Order placed!'}</H1>

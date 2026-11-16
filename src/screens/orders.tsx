@@ -104,9 +104,9 @@ export function OrderDetail({ navigation, route }: any) {
       </Row>
 
       {special ? (
-        <Row gap={10} style={{ marginTop: 16, padding: 14, borderRadius: R.md, backgroundColor: o.status === 'Pending Approval' ? '#F6E3B5' : C.redBg, alignItems: 'flex-start' }}>
-          <Ionicons name={o.status === 'Pending Approval' ? 'hourglass-outline' : 'close-circle-outline'} size={20} color={o.status === 'Pending Approval' ? '#7A5410' : C.red} />
-          <Small style={{ flex: 1, color: o.status === 'Pending Approval' ? '#7A5410' : C.red }}>
+        <Row gap={10} style={{ marginTop: 16, padding: 14, borderRadius: R.md, backgroundColor: o.status === 'Pending Approval' ? C.goldSoft : C.redBg, alignItems: 'flex-start' }}>
+          <Ionicons name={o.status === 'Pending Approval' ? 'hourglass-outline' : 'close-circle-outline'} size={20} color={o.status === 'Pending Approval' ? C.maroon : C.red} />
+          <Small style={{ flex: 1, color: o.status === 'Pending Approval' ? C.maroon : C.red }}>
             {o.timeline[o.timeline.length - 1].note ?? (o.status === 'Pending Approval' ? 'Waiting for admin approval.' : 'This order will not be delivered.')}
             {o.payStatus === 'Refunded' ? ' Your payment will be refunded in 5–7 days.' : ''}
           </Small>
@@ -190,7 +190,7 @@ export function Invoice({ route }: any) {
   const taxable = orderTotal(o) - orderTax(o);
   return (
     <Screen>
-      <View style={{ backgroundColor: '#FFFDF8', borderRadius: R.md, borderWidth: 1, borderColor: C.line, overflow: 'hidden' }}>
+      <View style={{ backgroundColor: C.cream, borderRadius: R.md, borderWidth: 1, borderColor: C.line, overflow: 'hidden' }}>
         <View style={{ height: 6, backgroundColor: C.maroon }} />
         <View style={{ padding: 18 }}>
           <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>

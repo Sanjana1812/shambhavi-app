@@ -30,7 +30,7 @@ const Tab = createBottomTabNavigator();
 
 const navTheme = { ...DefaultTheme, colors: { ...DefaultTheme.colors, background: C.bg, card: C.bg, text: C.ink, primary: C.maroon, border: C.line } };
 const stackHeader = {
-  headerStyle: { backgroundColor: C.bg },
+  headerStyle: { backgroundColor: C.bar },
   headerShadowVisible: false,
   headerTintColor: C.maroon,
   headerTitleStyle: { fontFamily: F.head, fontSize: 19, color: C.ink },
@@ -52,7 +52,7 @@ function CustomerTabs() {
         header: props => <ShopHeader {...props} />,
         tabBarActiveTintColor: C.maroon,
         tabBarInactiveTintColor: C.mute,
-        tabBarStyle: { backgroundColor: C.card, borderTopColor: C.line, height: Platform.OS === 'web' ? 76 : undefined, paddingTop: 8, paddingBottom: Platform.OS === 'web' ? 14 : undefined },
+        tabBarStyle: { backgroundColor: C.bar, borderTopColor: C.line, height: Platform.OS === 'web' ? 76 : undefined, paddingTop: 8, paddingBottom: Platform.OS === 'web' ? 14 : undefined },
         tabBarLabelStyle: { fontFamily: F.bodyMed, fontSize: 11.5, marginTop: 2 },
         tabBarIcon: ({ focused, color }) => <Ionicons name={TAB_ICONS[route.name][focused ? 0 : 1]} size={22} color={color} />,
       })}>

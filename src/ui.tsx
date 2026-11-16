@@ -47,7 +47,7 @@ export const SectionTitle = ({ eyebrow, title, center, action, onAction }: { eye
 type BtnProps = { title: string; onPress?: () => void; variant?: 'primary' | 'gold' | 'outline' | 'ghost' | 'danger'; icon?: keyof typeof Ionicons.glyphMap; style?: StyleProp<ViewStyle>; small?: boolean; disabled?: boolean; full?: boolean };
 export const Btn = ({ title, onPress, variant = 'primary', icon, style, small, disabled, full }: BtnProps) => {
   const bg = { primary: C.maroon, gold: C.gold, outline: 'transparent', ghost: 'transparent', danger: C.red }[variant];
-  const fg = { primary: C.bg, gold: '#2B1D12', outline: C.maroon, ghost: C.maroon, danger: '#fff' }[variant];
+  const fg = { primary: C.bg, gold: C.maroon, outline: C.maroon, ghost: C.maroon, danger: '#fff' }[variant];
   return (
     <Pressable
       disabled={disabled}
@@ -105,26 +105,20 @@ export const Field = (props: TextInputProps & { label?: string; icon?: keyof typ
   );
 };
 
-const STATUS_COLORS: Record<string, [string, string]> = {
-  'Order Placed': [C.bg2, C.maroon],
-  'Pending Approval': ['#F6E3B5', '#7A5410'],
-  Approved: [C.greenBg, C.green],
-  Rejected: [C.redBg, C.red],
-  Processing: [C.blueBg, C.blue],
-  Packed: [C.blueBg, C.blue],
-  'Assigned for Delivery': ['#EADCF0', '#5B3570'],
-  'Out for Delivery': ['#F6E3B5', '#7A5410'],
-  Delivered: [C.greenBg, C.green],
-  Completed: [C.greenBg, C.green],
-  Cancelled: ['#E6DED6', '#6A5E56'],
-  Paid: [C.greenBg, C.green], Verified: [C.greenBg, C.green], Settled: [C.greenBg, C.green], Received: [C.greenBg, C.green], Active: [C.greenBg, C.green],
-  Unpaid: [C.redBg, C.red], Mismatch: [C.redBg, C.red], Blocked: [C.redBg, C.red],
-  Collected: ['#F6E3B5', '#7A5410'], Submitted: ['#F6E3B5', '#7A5410'], 'On Credit': ['#EADCF0', '#5B3570'], Refunded: ['#E6DED6', '#6A5E56'], Inactive: ['#E6DED6', '#6A5E56'],
+// Badges use only website colours: sand = in progress, gold = needs attention,
+// maroon = done, outline = cancelled/inactive.
+type Tone = [bg: string, fg: string, border?: string];
+const SAND: Tone = [C.bg2, C.maroon], GOLD: Tone = [C.goldSoft, C.maroon], DONE: Tone = [C.maroon, C.goldSoft], OFF: Tone = ['transparent', C.mute, C.line];
+const STATUS_COLORS: Record<string, Tone> = {
+  'Order Placed': SAND, Approved: SAND, Processing: SAND, Packed: SAND, 'Assigned for Delivery': SAND, Submitted: SAND, Collected: SAND,
+  'Pending Approval': GOLD, 'Out for Delivery': GOLD, Unpaid: GOLD, 'On Credit': GOLD, Mismatch: GOLD,
+  Delivered: DONE, Completed: DONE, Paid: DONE, Verified: DONE, Settled: DONE, Received: DONE, Active: DONE,
+  Cancelled: OFF, Rejected: OFF, Refunded: OFF, Blocked: OFF, Inactive: OFF,
 };
 export const Badge = ({ label, style }: { label: OrderStatus | string; style?: StyleProp<ViewStyle> }) => {
-  const [bg, fg] = STATUS_COLORS[label] ?? [C.bg2, C.maroon];
+  const [bg, fg, border] = STATUS_COLORS[label] ?? SAND;
   return (
-    <View style={[{ backgroundColor: bg, paddingHorizontal: 10, paddingVertical: 4, borderRadius: R.pill, alignSelf: 'flex-start' }, style]}>
+    <View style={[{ backgroundColor: bg, paddingHorizontal: 10, paddingVertical: 4, borderRadius: R.pill, alignSelf: 'flex-start', borderWidth: border ? 1 : 0, borderColor: border }, style]}>
       <Text style={{ fontFamily: F.label, fontSize: 11.5, color: fg, letterSpacing: 0.3 }}>{label}</Text>
     </View>
   );
@@ -132,7 +126,7 @@ export const Badge = ({ label, style }: { label: OrderStatus | string; style?: S
 
 export const Chip = ({ label, on, onPress, dark }: { label: string; on?: boolean; onPress?: () => void; dark?: boolean }) => (
   <Pressable onPress={onPress} style={[s.chip, dark && { borderColor: C.mute }, on && { backgroundColor: dark ? C.gold : C.maroon, borderColor: dark ? C.gold : C.maroon }]}>
-    <Text style={[s.chipText, dark && { color: C.onDark }, on && { color: dark ? '#2B1D12' : C.bg }]}>{label}</Text>
+    <Text style={[s.chipText, dark && { color: C.onDark }, on && { color: dark ? C.maroon : C.bg }]}>{label}</Text>
   </Pressable>
 );
 
@@ -209,7 +203,7 @@ function BadgeDot({ n }: { n: number }) {
   }, [n]);
   return (
     <Animated.View style={{ position: 'absolute', top: 2, right: 0, minWidth: 18, height: 18, borderRadius: 9, backgroundColor: C.gold, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, transform: [{ scale: pop }] }}>
-      <Text style={{ fontFamily: F.label, fontSize: 10.5, color: '#2B1D12' }}>{n}</Text>
+      <Text style={{ fontFamily: F.label, fontSize: 10.5, color: C.maroon }}>{n}</Text>
     </Animated.View>
   );
 }
@@ -293,7 +287,7 @@ export const s = StyleSheet.create({
   stepper: { borderWidth: 1, borderColor: C.line, borderRadius: R.pill, backgroundColor: C.cream },
   stepBtn: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
   stepVal: { minWidth: 28, textAlign: 'center', fontFamily: F.label, fontSize: 15, color: C.ink },
-  footer: { backgroundColor: C.card, borderTopWidth: 1, borderColor: C.line, paddingHorizontal: 18, paddingTop: 14 },
+  footer: { backgroundColor: C.bar, borderTopWidth: 1, borderColor: C.line, paddingHorizontal: 18, paddingTop: 14 },
   stat: { flex: 1, minWidth: 140, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: R.lg, padding: 14, gap: 4 },
   statVal: { fontFamily: F.price, fontSize: 20, color: C.ink },
   statLabel: { fontFamily: F.body, fontSize: 12, color: C.mute },

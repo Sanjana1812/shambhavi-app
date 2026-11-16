@@ -16,11 +16,12 @@ const HERO = 430;
 
 // Each rice gets its own hero tint, drawn from its bag colours.
 const TINT: Record<string, { bg: [string, string]; dark: boolean; accent: string }> = {
-  'rnr-raw': { bg: ['#EDE3BE', '#C7B474'], dark: false, accent: '#5E6B2E' },
-  'rnr-steam': { bg: ['#F0DDB4', '#C89A5A'], dark: false, accent: '#7A4A1C' },
-  'sona-raw': { bg: ['#F2E6C6', '#D3B57C'], dark: false, accent: '#6B4A1C' },
-  'sona-steam': { bg: ['#EFD7AA', '#BF8E50'], dark: false, accent: '#7A4A1C' },
-  basmati: { bg: ['#5A1A1A', '#2A0808'], dark: true, accent: '#E8C97A' },
+  // Website range-card gradients: sand for everyday rice, maroon for the flagship.
+  'rnr-raw': { bg: ['#F3DEC3', '#E9C9A5'], dark: false, accent: C.gold },
+  'rnr-steam': { bg: ['#F3DEC3', '#E9C9A5'], dark: false, accent: C.gold },
+  'sona-raw': { bg: ['#F3DEC3', '#E9C9A5'], dark: false, accent: C.gold },
+  'sona-steam': { bg: ['#F3DEC3', '#E9C9A5'], dark: false, accent: C.gold },
+  basmati: { bg: [C.maroon2, C.maroon], dark: true, accent: C.goldSoft },
 };
 
 const SPEC = (p: Product) => [
@@ -266,7 +267,7 @@ export function ProductDetail({ navigation, route }: any) {
 
       {/* top bar: transparent over hero, cream with title after scrolling */}
       <View style={{ position: 'absolute', left: 0, right: 0, top: 0, paddingTop: ins.top + 6, paddingBottom: 8, paddingHorizontal: 12 }}>
-        <Animated.View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: C.bg, borderBottomWidth: 1, borderColor: C.line, opacity: barBg }} />
+        <Animated.View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: C.bar, borderBottomWidth: 1, borderColor: C.line, opacity: barBg }} />
         <Row style={{ justifyContent: 'space-between' }}>
           <Pressable onPress={() => navigation.goBack()} style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: tint.dark ? 'rgba(255,255,255,.12)' : 'rgba(255,250,236,.7)' }}>
             <Ionicons name="arrow-back" size={22} color={iconColor} />
@@ -276,7 +277,7 @@ export function ProductDetail({ navigation, route }: any) {
             <Ionicons name="bag-handle-outline" size={22} color={iconColor} />
             {count ? (
               <View style={{ position: 'absolute', top: 0, right: -2, minWidth: 18, height: 18, borderRadius: 9, backgroundColor: C.gold, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 }}>
-                <Text style={{ fontFamily: F.label, fontSize: 10.5, color: '#2B1D12' }}>{count}</Text>
+                <Text style={{ fontFamily: F.label, fontSize: 10.5, color: C.maroon }}>{count}</Text>
               </View>
             ) : null}
           </Pressable>

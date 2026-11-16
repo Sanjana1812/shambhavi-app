@@ -2,8 +2,9 @@
 export const C = {
   bg: '#FAF4EB',
   bg2: '#E8D4B4',
-  card: '#FFFCF6',
-  cream: '#FFFDF9',
+  card: '#F8EEDC',
+  cream: '#FAF4EB',
+  bar: '#F2E3CD', // website main background: header, tab bar, bottom bars
   maroon: '#2A0808',
   maroon2: '#4A1414',
   maroon3: '#5A1A1A',
@@ -17,12 +18,13 @@ export const C = {
   onDark: '#F6EBD9',
   onDarkMute: '#E8D4B4',
   white: '#FFFFFF',
-  green: '#3E6B3A',
-  greenBg: '#E3EBD3',
-  red: '#9B2C2C',
-  redBg: '#F4D9D2',
-  blue: '#2F4A6B',
-  blueBg: '#DCE3EC',
+  // Status / feedback colours mapped onto the website palette (no off-brand greens, reds or blues)
+  green: '#6B4A1C',
+  greenBg: '#E8D4B4',
+  red: '#561919',
+  redBg: '#F2E3CD',
+  blue: '#2A0808',
+  blueBg: '#E8D4B4',
 };
 
 export const F = {
