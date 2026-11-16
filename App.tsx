@@ -102,13 +102,14 @@ function Root() {
 }
 
 export default function App() {
-  const [loaded] = useFonts({
+  const [loaded, fontError] = useFonts({
     PlayfairDisplay_500Medium, PlayfairDisplay_500Medium_Italic, PlayfairDisplay_700Bold,
     Poppins_400Regular, Poppins_500Medium, Poppins_600SemiBold, Jost_500Medium, Jost_600SemiBold,
     ...Ionicons.font,
   });
   const role = useStore(s => s.role);
-  if (!loaded)
+  // Never block the app on fonts: if they fail to load, render with system fonts.
+  if (!loaded && !fontError)
     return <View style={{ flex: 1, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={C.maroon} /></View>;
   // On a desktop browser, show the app in a phone-width column.
   return (
