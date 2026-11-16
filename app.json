@@ -1,17 +1,20 @@
 {
   "expo": {
-    "name": "shambhavi",
+    "name": "Shambhavi",
     "slug": "shambhavi",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
+    "backgroundColor": "#F2E3CD",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "in.shambhavitrading.app"
     },
     "android": {
+      "package": "in.shambhavitrading.app",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#2A0808",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -19,7 +22,10 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "name": "Shambhavi Trading",
+      "themeColor": "#2A0808",
+      "backgroundColor": "#F2E3CD"
     }
   }
 }

@@ -1,0 +1,11 @@
+set -e
+cd /home/claude/shambhavi
+rm -rf dist pub
+EXPO_OFFLINE=1 CI=1 npx expo export --platform web --output-dir dist >/tmp/build.log 2>&1 || { tail -30 /tmp/build.log; exit 1; }
+mkdir -p pub/js
+JS=$(ls dist/_expo/static/js/web/*.js)
+sed 's#"/assets/#"./assets/#g' $JS > pub/js/$(basename $JS)
+sed -e 's|src="/_expo/static/js/web/|src="./js/|' -e 's|href="/favicon.ico"|href="./favicon.ico"|' dist/index.html > pub/index.html && sed -i 's|</head>|<style>*{scrollbar-width:none}*::-webkit-scrollbar{display:none}html,body{margin:0;padding:0;width:100%;max-width:100%;overflow:hidden;overscroll-behavior:none;-webkit-text-size-adjust:100%}body{width:1px;min-width:100%}#root{position:fixed;top:0;right:0;bottom:0;left:0;width:100%;max-width:100vw;overflow:hidden}</style></head>|' pub/index.html
+cp dist/favicon.ico pub/
+grep -o '"\./assets/[^"]*"' pub/js/*.js | sort -u | tr -d '"' | grep -v -E 'vector-icons/.*/(AntDesign|Entypo|EvilIcons|Feather|FontAwesome|Fontisto|Foundation|MaterialCommunity|MaterialIcons|Octicons|SimpleLine|Zocial)' | while read p; do mkdir -p "pub/$(dirname "$p")"; cp "dist/${p#./}" "pub/$p"; done
+echo "built $(find pub -type f | wc -l) files"
