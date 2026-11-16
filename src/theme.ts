@@ -1,9 +1,9 @@
 // Shambhavi design tokens, taken from the Shambhavi Trading website.
 export const C = {
-  bg: '#F2E3CD',
+  bg: '#FAF4EB',
   bg2: '#E8D4B4',
-  card: '#F8EEDC',
-  cream: '#FAF4EB',
+  card: '#FFFCF6',
+  cream: '#FFFDF9',
   maroon: '#2A0808',
   maroon2: '#4A1414',
   maroon3: '#5A1A1A',

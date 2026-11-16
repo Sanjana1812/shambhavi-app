@@ -9,3 +9,7 @@ sed -e 's|src="/_expo/static/js/web/|src="./js/|' -e 's|href="/favicon.ico"|href
 cp dist/favicon.ico pub/
 grep -o '"\./assets/[^"]*"' pub/js/*.js | sort -u | tr -d '"' | grep -v -E 'vector-icons/.*/(AntDesign|Entypo|EvilIcons|Feather|FontAwesome|Fontisto|Foundation|MaterialCommunity|MaterialIcons|Octicons|SimpleLine|Zocial)' | while read p; do mkdir -p "pub/$(dirname "$p")"; cp "dist/${p#./}" "pub/$p"; done
 echo "built $(find pub -type f | wc -l) files"
+# standalone site (Vercel/Netlify): full-screen phone meta tags
+rm -rf site && cp -r pub site
+sed -i -e 's|width=device-width, initial-scale=1, shrink-to-fit=no|width=device-width, initial-scale=1, viewport-fit=cover|' -e 's|</head>|<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Shambhavi"><meta name="robots" content="noindex"></head>|' site/index.html
+echo "site ready"
