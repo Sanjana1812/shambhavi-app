@@ -43,3 +43,4 @@ yarn-error.*
 # build output
 dist/
 pub/
+!/site/assets/node_modules/
