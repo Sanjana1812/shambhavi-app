@@ -22,6 +22,7 @@ import { Welcome, Login, Otp, Soon } from './src/screens/auth';
 import { Home, Products, Cart, Checkout, OrderPlaced, ShopHeader } from './src/screens/shop';
 import { ProductDetail } from './src/screens/product';
 import { Orders, OrderDetail, Invoice } from './src/screens/orders';
+import { AgentHeader, AgentToday, AgentDelivery, AgentDeliver, AgentDelivered, AgentCash, AgentProfile } from './src/screens/delivery';
 import { Account, Dues, Payments, Invoices, Notifications, PayDues, Gateway } from './src/screens/account';
 
 const Stack = createNativeStackNavigator();
@@ -43,6 +44,9 @@ const TAB_ICONS: Record<string, [keyof typeof Ionicons.glyphMap, keyof typeof Io
   Products: ['grid', 'grid-outline'],
   Orders: ['receipt', 'receipt-outline'],
   Account: ['person', 'person-outline'],
+  Today: ['bicycle', 'bicycle-outline'],
+  Cash: ['wallet', 'wallet-outline'],
+  Profile: ['person', 'person-outline'],
 };
 
 function CustomerTabs() {
@@ -60,6 +64,24 @@ function CustomerTabs() {
       <Tab.Screen name="Products" component={Products} options={{ title: 'Shop' }} />
       <Tab.Screen name="Orders" component={Orders} />
       <Tab.Screen name="Account" component={Account} />
+    </Tab.Navigator>
+  );
+}
+
+const tabBar = (route: any) => ({
+  tabBarActiveTintColor: C.maroon,
+  tabBarInactiveTintColor: C.mute,
+  tabBarStyle: { backgroundColor: C.bg, borderTopColor: C.line, height: Platform.OS === 'web' ? 76 : undefined, paddingTop: 8, paddingBottom: Platform.OS === 'web' ? 14 : undefined },
+  tabBarLabelStyle: { fontFamily: F.bodyMed, fontSize: 11.5, marginTop: 2 },
+  tabBarIcon: ({ focused, color }: any) => <Ionicons name={TAB_ICONS[route.name][focused ? 0 : 1]} size={22} color={color} />,
+});
+
+function AgentTabs() {
+  return (
+    <Tab.Navigator screenOptions={({ route }) => ({ header: () => <AgentHeader />, ...tabBar(route) })}>
+      <Tab.Screen name="Today" component={AgentToday} />
+      <Tab.Screen name="Cash" component={AgentCash} />
+      <Tab.Screen name="Profile" component={AgentProfile} />
     </Tab.Navigator>
   );
 }
@@ -90,6 +112,15 @@ function Root() {
         <Stack.Screen name="Payments" component={Payments} options={{ title: 'Payment history' }} />
         <Stack.Screen name="Invoices" component={Invoices} />
         <Stack.Screen name="Notifications" component={Notifications} />
+      </Stack.Navigator>
+    );
+  if (role === 'delivery')
+    return (
+      <Stack.Navigator screenOptions={stackHeader}>
+        <Stack.Screen name="AgentTabs" component={AgentTabs} options={{ headerShown: false }} />
+        <Stack.Screen name="Delivery" component={AgentDelivery} options={{ title: 'Delivery' }} />
+        <Stack.Screen name="Deliver" component={AgentDeliver} options={{ title: 'Mark delivered' }} />
+        <Stack.Screen name="Delivered" component={AgentDelivered} options={{ headerShown: false, gestureEnabled: false }} />
       </Stack.Navigator>
     );
   const titles = { godown: 'Godown in-charge', delivery: 'Delivery agent', admin: 'Admin' } as const;

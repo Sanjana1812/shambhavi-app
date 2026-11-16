@@ -2,7 +2,7 @@
 import { create } from 'zustand';
 import {
   CUSTOMERS, Customer, Order, OrderStatus, PackSize, PaymentMethod, SEED_CASH, SEED_LEDGER,
-  SEED_ORDERS, SEED_PAYMENTS, CashSubmission, LedgerEntry, Payment, productById, priceOf, orderTotal,
+  SEED_ORDERS, SEED_PAYMENTS, CashSubmission, LedgerEntry, Payment, productById, priceOf, orderTotal, DeliveryProof, STAFF,
 } from './data';
 
 export type Role = 'customer' | 'godown' | 'delivery' | 'admin';
@@ -28,6 +28,12 @@ type State = {
   placeOrder: (method: PaymentMethod) => Order;
   advance: (orderId: string, status: OrderStatus, patch?: Partial<Order>, note?: string) => void;
   cancelOrder: (orderId: string) => void;
+  // Delivery agent
+  pickUp: (orderId: string) => void;
+  startDelivery: (orderId: string) => void;
+  deliver: (orderId: string, proof: Omit<DeliveryProof, 'at'>) => void;
+  failDelivery: (orderId: string, reason: string) => void;
+  handOver: () => CashSubmission | null;
 };
 
 let seq = 1052;
@@ -104,7 +110,53 @@ export const useStore = create<State>((set, get) => ({
           ? { ...o, status: 'Cancelled', payStatus: o.payStatus === 'Paid' ? 'Refunded' : o.payStatus, timeline: [...o.timeline, { status: 'Cancelled', at: now(), note: 'Cancelled by customer' }] }
           : o),
     })),
+
+  pickUp: orderId =>
+    set(s => ({ orders: s.orders.map(o => (o.id === orderId ? { ...o, pickedUpAt: now() } : o)) })),
+
+  startDelivery: orderId => {
+    const a = STAFF.find(x => x.id === get().me);
+    get().advance(orderId, 'Out for Delivery', { pickedUpAt: get().orders.find(o => o.id === orderId)?.pickedUpAt ?? now() }, a ? `${a.name} · ${a.vehicle}` : undefined);
+  },
+
+  deliver: (orderId, p) => {
+    const s = get();
+    const o = s.orders.find(x => x.id === orderId)!;
+    const proof: DeliveryProof = { ...p, at: now() };
+    const cod = o.method === 'cod';
+    const note = cod ? `${rupeeText(p.received ?? 0)} collected · ${p.mode}` : p.signature?.length ? 'Signed by customer' : 'Photo proof taken';
+    s.advance(orderId, 'Delivered', { proof, payStatus: cod ? 'Collected' : o.payStatus }, note);
+    if (cod && p.received) {
+      const pay: Payment = { id: 'p' + Date.now(), payNo: 'PAY-' + (3400 + s.payments.length), customerId: o.customerId, orderNo: o.orderNo, amount: p.received, method: 'cod', mode: p.mode ?? 'Cash', status: 'Collected', at: proof.at, ref: p.ref };
+      set(st => ({ payments: [pay, ...st.payments] }));
+    }
+  },
+
+  failDelivery: (orderId, reason) =>
+    set(s => ({
+      orders: s.orders.map(o =>
+        o.id === orderId
+          ? { ...o, status: 'Packed', agentId: undefined, pickedUpAt: undefined, timeline: [...o.timeline, { status: 'Packed', at: now(), note: `Delivery attempt failed: ${reason}. Back at the godown` }] }
+          : o),
+    })),
+
+  handOver: () => {
+    const s = get();
+    const due = cashInHand(s.orders, s.cash, s.me);
+    if (!due.length) return null;
+    const sub: CashSubmission = { id: 'cs' + Date.now(), agentId: s.me, date: now(), orders: due.map(o => o.orderNo), declared: due.reduce((t, o) => t + (o.proof?.received ?? 0), 0), status: 'Submitted' };
+    set({ cash: [sub, ...s.cash] });
+    return sub;
+  },
 }));
+
+const rupeeText = (n: number) => '₹' + Math.round(n).toLocaleString('en-IN');
+
+// COD orders this agent collected in cash and hasn't handed over yet.
+export const cashInHand = (orders: Order[], cash: CashSubmission[], agentId: string) => {
+  const handed = new Set(cash.filter(c => c.agentId === agentId).flatMap(c => c.orders));
+  return orders.filter(o => o.agentId === agentId && o.method === 'cod' && o.proof?.received && o.proof.mode === 'Cash' && !handed.has(o.orderNo));
+};
 
 export const cartCount = (c: CartLine[]) => c.reduce((s, l) => s + l.qty, 0);
 export const cartTotal = (c: CartLine[]) =>

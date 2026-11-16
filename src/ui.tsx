@@ -44,10 +44,10 @@ export const SectionTitle = ({ eyebrow, title, center, action, onAction }: { eye
   </View>
 );
 
-type BtnProps = { title: string; onPress?: () => void; variant?: 'primary' | 'gold' | 'outline' | 'ghost' | 'danger'; icon?: keyof typeof Ionicons.glyphMap; style?: StyleProp<ViewStyle>; small?: boolean; disabled?: boolean; full?: boolean };
+type BtnProps = { title: string; onPress?: () => void; variant?: 'primary' | 'gold' | 'outline' | 'ghost' | 'danger' | 'light'; icon?: keyof typeof Ionicons.glyphMap; style?: StyleProp<ViewStyle>; small?: boolean; disabled?: boolean; full?: boolean };
 export const Btn = ({ title, onPress, variant = 'primary', icon, style, small, disabled, full }: BtnProps) => {
-  const bg = { primary: C.maroon, gold: C.gold, outline: 'transparent', ghost: 'transparent', danger: C.red }[variant];
-  const fg = { primary: C.bg, gold: C.maroon, outline: C.maroon, ghost: C.maroon, danger: '#fff' }[variant];
+  const bg = { primary: C.maroon, gold: C.gold, outline: 'transparent', ghost: 'transparent', danger: C.red, light: 'transparent' }[variant];
+  const fg = { primary: C.bg, gold: C.maroon, outline: C.maroon, ghost: C.maroon, danger: '#fff', light: C.onDark }[variant];
   return (
     <Pressable
       disabled={disabled}
@@ -55,7 +55,7 @@ export const Btn = ({ title, onPress, variant = 'primary', icon, style, small, d
       style={({ pressed }) => [
         s.btn,
         small && s.btnSmall,
-        { backgroundColor: bg, borderWidth: variant === 'outline' ? 1 : 0, borderColor: C.maroon, opacity: disabled ? 0.45 : 1, transform: [{ translateY: pressed ? 1 : 0 }] },
+        { backgroundColor: bg, borderWidth: variant === 'outline' || variant === 'light' ? 1 : 0, borderColor: variant === 'light' ? 'rgba(232,201,122,.6)' : C.maroon, opacity: disabled ? 0.45 : 1, transform: [{ translateY: pressed ? 1 : 0 }] },
         full && { alignSelf: 'stretch' },
         variant === 'primary' && !disabled && shadow,
         style,

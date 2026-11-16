@@ -134,7 +134,10 @@ export type Order = {
   agentId?: string;
   timeline: TimelineEntry[];
   address: string;
+  pickedUpAt?: string;
+  proof?: DeliveryProof;
 };
+export type DeliveryProof = { photo?: string; signature?: string[]; received?: number; mode?: 'Cash' | 'UPI'; ref?: string; at: string };
 
 export type Customer = {
   id: string;
@@ -233,12 +236,25 @@ export const SEED_ORDERS: Order[] = [
     lines: [{ productId: 'basmati', kg: 26, qty: 3, price: 3160 }],
     method: 'cod', status: 'Delivered', payStatus: 'Collected', invoiceNo: 'INV/2026-27/00209', agentId: 'a1', address: addr('c3'),
     timeline: [{ status: 'Order Placed', at: t('2026-11-13T12:00:00+05:30') }, { status: 'Delivered', at: t('2026-11-13T17:30:00+05:30'), note: '₹9,480 collected in cash' }],
+    proof: { received: 9480, mode: 'Cash', at: t('2026-11-13T17:30:00+05:30') },
   },
   {
     id: 'o8', orderNo: 'SO-1051', customerId: 'c2', placedAt: t('2026-11-14T09:10:00+05:30'),
     lines: [{ productId: 'sona-steam', kg: 26, qty: 10, price: 1630 }],
     method: 'cod', status: 'Assigned for Delivery', payStatus: 'Unpaid', invoiceNo: 'INV/2026-27/00213', agentId: 'a1', address: addr('c2'),
     timeline: [{ status: 'Order Placed', at: t('2026-11-14T09:10:00+05:30') }, { status: 'Processing', at: t('2026-11-14T09:20:00+05:30') }, { status: 'Packed', at: t('2026-11-14T10:00:00+05:30') }, { status: 'Assigned for Delivery', at: t('2026-11-14T10:05:00+05:30') }],
+  },
+  {
+    id: 'o9', orderNo: 'SO-1052', customerId: 'c3', placedAt: t('2026-11-15T17:40:00+05:30'),
+    lines: [{ productId: 'rnr-steam', kg: 26, qty: 5, price: 1385 }],
+    method: 'advance', status: 'Assigned for Delivery', payStatus: 'Paid', invoiceNo: 'INV/2026-27/00214', agentId: 'a1', address: addr('c3'),
+    timeline: [{ status: 'Order Placed', at: t('2026-11-15T17:40:00+05:30'), note: 'Paid online · UPI' }, { status: 'Processing', at: t('2026-11-16T08:30:00+05:30') }, { status: 'Packed', at: t('2026-11-16T09:15:00+05:30') }, { status: 'Assigned for Delivery', at: t('2026-11-16T09:30:00+05:30') }],
+  },
+  {
+    id: 'o10', orderNo: 'SO-1053', customerId: 'c4', placedAt: t('2026-11-15T19:05:00+05:30'),
+    lines: [{ productId: 'sona-raw', kg: 26, qty: 6, price: 1530 }, { productId: 'rnr-raw', kg: 10, qty: 4, price: 510 }],
+    method: 'cod', status: 'Assigned for Delivery', payStatus: 'Unpaid', invoiceNo: 'INV/2026-27/00215', agentId: 'a1', address: addr('c4'),
+    timeline: [{ status: 'Order Placed', at: t('2026-11-15T19:05:00+05:30') }, { status: 'Processing', at: t('2026-11-16T08:40:00+05:30') }, { status: 'Packed', at: t('2026-11-16T09:20:00+05:30') }, { status: 'Assigned for Delivery', at: t('2026-11-16T09:30:00+05:30') }],
   },
 ];
 

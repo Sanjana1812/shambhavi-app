@@ -26,6 +26,15 @@
       "name": "Shambhavi Trading",
       "themeColor": "#2A0808",
       "backgroundColor": "#F2E3CD"
-    }
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Shambhavi uses the camera to take a photo when a delivery is handed over.",
+          "photosPermission": false
+        }
+      ]
+    ]
   }
 }
