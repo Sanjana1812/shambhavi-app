@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, Image, Pressable, TextInput, KeyboardAvoidingView, Platform, ScrollView, Animated, Easing } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -32,8 +32,7 @@ export function Welcome({ navigation }: any) {
         <P style={{ textAlign: 'center', color: C.mute, marginBottom: 26 }}>
           Order RNR, Sona Masoori and Classic Basmati straight from the mill. Track every order, pay your way, and download invoices anytime.
         </P>
-        <Btn title="Customer login" icon="arrow-forward" onPress={() => navigation.navigate('Login', { tab: 'customer' })} />
-        <Btn title="Agent login" icon="id-card-outline" variant="outline" onPress={() => navigation.navigate('Login', { tab: 'agent' })} style={{ marginTop: 12 }} />
+        <Btn title="Get started" icon="arrow-forward" onPress={() => navigation.navigate('Login')} />
         <Pressable onPress={() => navigation.navigate('Login', { staff: true })} style={{ alignSelf: 'center', marginTop: 16, padding: 6 }}>
           <Text style={{ fontFamily: F.bodyMed, color: C.mute, fontSize: 13.5 }}>Admin, Godown or Delivery <Text style={{ color: C.gold }}>→</Text></Text>
         </Pressable>
@@ -49,115 +48,244 @@ const STAFF_ROLES: { role: Role; label: string; icon: keyof typeof Ionicons.glyp
 ];
 
 type LoginMsg = { icon: keyof typeof Ionicons.glyphMap; title: string; body: string } | null;
+type Side = 'customer' | 'agent';
+const ND = Platform.OS !== 'web';
+const noOutline = Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : null;
 
-export function Login({ navigation, route }: any) {
-  const staff = !!route.params?.staff;
-  const [tab, setTab] = useState<'customer' | 'agent'>(route.params?.tab ?? 'customer');
+export function Login(props: any) {
+  return props.route.params?.staff ? <StaffLogin {...props} /> : <Doorway {...props} />;
+}
+
+/* Staff (Admin, Godown, Delivery): phone + role picker */
+function StaffLogin({ navigation }: any) {
   const [phone, setPhone] = useState('');
-  const [agentId, setAgentId] = useState('');
-  const [role, setRole] = useState<Role>(staff ? 'godown' : 'customer');
-  const [msg, setMsg] = useState<LoginMsg>(null);
+  const [role, setRole] = useState<Role>('godown');
   const ins = useSafeAreaInsets();
-  const isAgent = !staff && tab === 'agent';
-  const ok = isAgent ? agentId.trim().length >= 3 : phone.length === 10;
-
-  const send = () => {
-    if (!ok) return;
-    setMsg(null);
-    if (staff) return navigation.navigate('Otp', { phone, role });
-    if (isAgent) {
-      const a = findAgent(agentId);
-      if (!a) return setMsg({ icon: 'alert-circle', title: 'Agent ID not found', body: 'Check the ID on your joining letter, or ask the admin.' });
-      if (!a.active) return setMsg({ icon: 'lock-closed', title: 'This Agent ID is deactivated', body: 'Please contact the admin to activate your account.' });
-      return navigation.navigate('Otp', { phone: a.phone, role: 'agent', id: a.id, name: a.name });
-    }
-    const c = findCustomerByPhone(phone);
-    if (!c) return setMsg({ icon: 'person-add-outline', title: 'This number is not registered', body: 'Ask a Shambhavi agent to create your account. You can log in once the admin approves it.' });
-    if (c.approval === 'Pending') return setMsg({ icon: 'time-outline', title: 'Waiting for approval', body: `Your account (${c.code}) is with the admin for approval. Your agent will let you know once it's approved.` });
-    if (c.approval === 'Rejected') return setMsg({ icon: 'close-circle-outline', title: "Your account wasn't approved", body: `${c.rejectReason ? c.rejectReason + '. ' : ''}Please contact your agent.` });
-    if (c.status !== 'Active') return setMsg({ icon: 'lock-closed', title: 'Your account is on hold', body: 'Please call the mill to sort this out.' });
-    navigation.navigate('Otp', { phone, role: 'customer', id: c.id, name: c.owner.split(' ')[0] });
-  };
-
-  const TabBtn = (k: 'customer' | 'agent', label: string, icon: keyof typeof Ionicons.glyphMap) => (
-    <Pressable key={k} onPress={() => { setTab(k); setMsg(null); }} style={{ flex: 1, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center', height: 44, borderRadius: R.pill, backgroundColor: tab === k ? C.maroon : 'transparent' }}>
-      <Ionicons name={icon} size={16} color={tab === k ? C.goldSoft : C.mute} />
-      <Text style={{ fontFamily: F.bodyMed, fontSize: 14, color: tab === k ? C.bg : C.mute }}>{label}</Text>
-    </Pressable>
-  );
-
+  const ok = phone.length === 10;
+  const send = () => ok && navigation.navigate('Otp', { phone, role });
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: C.bg }}>
       <ScrollView contentContainerStyle={{ padding: 24, paddingTop: ins.top + 12, paddingBottom: ins.bottom + 30 }} keyboardShouldPersistTaps="handled">
         <Pressable onPress={() => navigation.goBack()} hitSlop={10} style={{ marginBottom: 20 }}>
           <Ionicons name="arrow-back" size={24} color={C.maroon} />
         </Pressable>
+        <Eyebrow>Staff sign in</Eyebrow>
+        <H1>Sign in to work</H1>
+        <P style={{ color: C.mute, marginTop: 8, marginBottom: 26 }}>Use the number your admin registered for you.</P>
+        <Text style={{ fontFamily: F.label, fontSize: 12, color: C.mute, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 8 }}>I am</Text>
+        <Row gap={10} style={{ marginBottom: 18 }}>
+          {STAFF_ROLES.map(r => (
+            <Pressable key={r.role} onPress={() => setRole(r.role)} style={{ flex: 1, alignItems: 'center', gap: 6, paddingVertical: 14, borderRadius: R.md, borderWidth: 1, borderColor: role === r.role ? C.maroon : C.line, backgroundColor: role === r.role ? C.maroon : C.card }}>
+              <Ionicons name={r.icon} size={22} color={role === r.role ? C.goldSoft : C.gold} />
+              <Text style={{ fontFamily: F.bodyMed, fontSize: 13, color: role === r.role ? C.bg : C.ink }}>{r.label}</Text>
+            </Pressable>
+          ))}
+        </Row>
+        <Field label="Mobile number" prefix="+91" keyboardType="phone-pad" maxLength={10} value={phone} onChangeText={t => setPhone(t.replace(/\D/g, ''))} placeholder="98450 00000" autoFocus returnKeyType="go" enterKeyHint="go" onSubmitEditing={send} />
+        <Btn title="Send OTP" disabled={!ok} onPress={send} style={{ marginTop: 8 }} />
+        <View style={{ marginTop: 26, padding: 14, borderRadius: R.md, backgroundColor: C.bg2 }}>
+          <Small><Text style={{ fontFamily: F.bodySemi, color: C.maroon }}>Preview tip: </Text>enter any 10-digit number. The OTP is 123456.</Small>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
 
-        {!staff ? (
-          <Row gap={4} style={{ padding: 4, borderRadius: R.pill, backgroundColor: C.bg2, marginBottom: 26 }}>
-            {TabBtn('customer', 'Customer', 'storefront-outline')}
-            {TabBtn('agent', 'Agent', 'id-card-outline')}
-          </Row>
-        ) : null}
+/* Customer / Agent: the screen splits into two doors. The tapped door opens into its sign-in form. */
+function Doorway({ navigation, route }: any) {
+  const ins = useSafeAreaInsets();
+  const start: Side | null = route.params?.tab ?? null;
+  const [side, setSide] = useState<Side | null>(start);
+  const [shown, setShown] = useState<Side | null>(start); // form visible after the door opens
+  const open = useRef(new Animated.Value(start ? 1 : 0)).current; // 0 = both doors, 1 = one door fills the screen
+  const enter = useRef(new Animated.Value(start ? 1 : 0)).current;
+  const form = useRef(new Animated.Value(start ? 1 : 0)).current;
+  const spin = useRef(new Animated.Value(0)).current;
 
-        <Eyebrow>{staff ? 'Staff sign in' : isAgent ? 'Agent sign in' : 'Customer sign in'}</Eyebrow>
-        <H1>{staff ? 'Sign in to work' : isAgent ? 'Enter your Agent ID' : 'Enter your mobile number'}</H1>
-        <P style={{ color: C.mute, marginTop: 8, marginBottom: 26 }}>
-          {staff ? 'Use the number your admin registered for you.'
-            : isAgent ? "We'll send a code to the mobile number registered with your ID."
-            : 'Use the number your Shambhavi agent registered for you.'}
-        </P>
+  useEffect(() => {
+    if (!start) Animated.timing(enter, { toValue: 1, duration: 700, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+    Animated.loop(Animated.timing(spin, { toValue: 1, duration: 40000, easing: Easing.linear, useNativeDriver: ND })).start();
+  }, []);
 
-        {staff ? (
-          <View style={{ marginBottom: 18 }}>
-            <Text style={{ fontFamily: F.label, fontSize: 12, color: C.mute, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 8 }}>I am</Text>
-            <Row gap={10}>
-              {STAFF_ROLES.map(r => (
-                <Pressable key={r.role} onPress={() => setRole(r.role)} style={{ flex: 1, alignItems: 'center', gap: 6, paddingVertical: 14, borderRadius: R.md, borderWidth: 1, borderColor: role === r.role ? C.maroon : C.line, backgroundColor: role === r.role ? C.maroon : C.card }}>
-                  <Ionicons name={r.icon} size={22} color={role === r.role ? C.goldSoft : C.gold} />
-                  <Text style={{ fontFamily: F.bodyMed, fontSize: 13, color: role === r.role ? C.bg : C.ink }}>{r.label}</Text>
-                </Pressable>
-              ))}
-            </Row>
-          </View>
-        ) : null}
+  const choose = (s: Side) => {
+    setSide(s);
+    Animated.timing(open, { toValue: 1, duration: 520, easing: Easing.inOut(Easing.cubic), useNativeDriver: false }).start(() => {
+      setShown(s);
+      Animated.timing(form, { toValue: 1, duration: 360, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+    });
+  };
+  const back = () => {
+    if (!side) return navigation.goBack();
+    Animated.timing(form, { toValue: 0, duration: 180, useNativeDriver: false }).start(() => {
+      setShown(null);
+      Animated.timing(open, { toValue: 0, duration: 480, easing: Easing.inOut(Easing.cubic), useNativeDriver: false }).start(() => setSide(null));
+    });
+  };
 
-        {isAgent ? (
-          <Field key="agent" label="Agent ID" icon="id-card-outline" autoCapitalize="characters" autoCorrect={false} maxLength={8} value={agentId}
-            onChangeText={t => { setAgentId(t.toUpperCase().replace(/[^A-Z0-9]/g, '')); setMsg(null); }} placeholder="AG1" autoFocus
-            returnKeyType="go" enterKeyHint="go" onSubmitEditing={send} />
-        ) : (
-          <Field key="phone" label="Mobile number" prefix="+91" keyboardType="phone-pad" maxLength={10} value={phone}
-            onChangeText={t => { setPhone(t.replace(/\D/g, '')); setMsg(null); }} placeholder="98480 12345" autoFocus
-            returnKeyType="go" enterKeyHint="go" onSubmitEditing={send} />
-        )}
+  // Door sizes: 1.15 : 1 at rest; the chosen door grows to fill, the other folds away.
+  const topFlex = open.interpolate({ inputRange: [0, 1], outputRange: [1.15, side === 'agent' ? 0.0001 : 1] });
+  const botFlex = open.interpolate({ inputRange: [0, 1], outputRange: [1, side === 'customer' ? 0.0001 : 1] });
+  const doorFade = open.interpolate({ inputRange: [0, 0.6], outputRange: [1, 0], extrapolate: 'clamp' });
+  const slideTop = enter.interpolate({ inputRange: [0, 1], outputRange: [-40, 0] });
+  const slideBot = enter.interpolate({ inputRange: [0, 1], outputRange: [40, 0] });
+  const rot = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
+
+  return (
+    <View style={{ flex: 1, backgroundColor: C.bg }}>
+      {/* Customer door */}
+      <Animated.View style={{ flex: topFlex, overflow: 'hidden', opacity: enter }}>
+        <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' }}>
+        <LinearGradient colors={[C.maroon2, C.maroon]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }} />
+        <Animated.View pointerEvents="none" style={{ position: 'absolute', right: -70, top: ins.top + 10, width: 230, height: 230, borderRadius: 115, borderWidth: 1, borderStyle: 'dashed', borderColor: 'rgba(232,201,122,.35)', transform: [{ rotate: rot }] }} />
+        <View pointerEvents="none" style={{ position: 'absolute', right: -30, top: ins.top + 50, width: 150, height: 150, borderRadius: 75, borderWidth: 1, borderColor: 'rgba(232,201,122,.18)' }} />
+        <Image source={ART.kolam} pointerEvents="none" style={{ position: 'absolute', left: -26, bottom: -26, width: 110, height: 110, opacity: 0.12 }} resizeMode="contain" />
+        </View>
+        {shown === 'customer'
+          ? <Animated.View style={{ flex: 1, opacity: form, transform: [{ translateY: form.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }] }}><SignIn side="customer" onBack={back} navigation={navigation} /></Animated.View>
+          : (
+            <Animated.View style={{ flex: 1, opacity: doorFade, transform: [{ translateY: slideTop }] }}>
+              <Pressable onPress={() => choose('customer')} disabled={!!side} style={{ flex: 1, paddingTop: ins.top + 14, paddingHorizontal: 24, paddingBottom: 22, justifyContent: 'space-between' }}>
+                <Row style={{ justifyContent: 'space-between' }}>
+                  <Pressable onPress={() => navigation.goBack()} hitSlop={10}><Ionicons name="arrow-back" size={22} color={C.goldSoft} /></Pressable>
+                  <Logo light size={22} />
+                  <View style={{ width: 22 }} />
+                </Row>
+                <View>
+                  <Text style={{ fontFamily: F.label, fontSize: 11.5, letterSpacing: 2.5, color: C.goldSoft }}>I'M A</Text>
+                  <Text style={{ fontFamily: F.head, fontSize: 46, lineHeight: 52, color: C.onDark }}>Customer</Text>
+                  <Text style={{ fontFamily: F.body, fontSize: 14, color: C.onDarkMute, marginTop: 4 }}>Order rice, track deliveries, pay your way</Text>
+                </View>
+                <Row style={{ justifyContent: 'flex-end' }}><DoorArrow dark /></Row>
+              </Pressable>
+            </Animated.View>
+          )}
+      </Animated.View>
+
+      {/* gold seam */}
+      <Animated.View style={{ height: open.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }), backgroundColor: C.gold, opacity: enter }} />
+
+      {/* Agent door */}
+      <Animated.View style={{ flex: botFlex, overflow: 'hidden', backgroundColor: C.bg, opacity: enter }}>
+        <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' }}>
+          <Image source={ART.kolam} style={{ position: 'absolute', right: -30, top: -30, width: 130, height: 130, opacity: 0.1 }} resizeMode="contain" />
+        </View>
+        {shown === 'agent'
+          ? <Animated.View style={{ flex: 1, opacity: form, transform: [{ translateY: form.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }] }}><SignIn side="agent" onBack={back} navigation={navigation} /></Animated.View>
+          : (
+            <Animated.View style={{ flex: 1, opacity: doorFade, transform: [{ translateY: slideBot }] }}>
+              <Pressable onPress={() => choose('agent')} disabled={!!side} style={{ flex: 1, paddingHorizontal: 24, paddingTop: 22, paddingBottom: ins.bottom + 18, justifyContent: 'space-between' }}>
+                <View>
+                  <Text style={{ fontFamily: F.label, fontSize: 11.5, letterSpacing: 2.5, color: C.gold }}>I'M A SHAMBHAVI</Text>
+                  <Text style={{ fontFamily: F.head, fontSize: 46, lineHeight: 52, color: C.maroon }}>Agent</Text>
+                  <Text style={{ fontFamily: F.body, fontSize: 14, color: C.mute, marginTop: 4 }}>Add shops and track their approvals</Text>
+                </View>
+                <Row style={{ justifyContent: 'space-between' }}>
+                  <Pressable onPress={() => navigation.navigate('Login', { staff: true })} hitSlop={10} style={{ paddingVertical: 6 }}>
+                    <Text style={{ fontFamily: F.bodyMed, fontSize: 13, color: C.mute }}>Admin, Godown or Delivery <Text style={{ color: C.gold }}>→</Text></Text>
+                  </Pressable>
+                  <DoorArrow />
+                </Row>
+              </Pressable>
+            </Animated.View>
+          )}
+      </Animated.View>
+    </View>
+  );
+}
+
+function DoorArrow({ dark }: { dark?: boolean }) {
+  const nudge = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.loop(Animated.sequence([
+      Animated.timing(nudge, { toValue: 1, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: ND }),
+      Animated.timing(nudge, { toValue: 0, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: ND }),
+      Animated.delay(900),
+    ])).start();
+  }, []);
+  return (
+    <View style={{ width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: dark ? C.gold : 'transparent', borderWidth: dark ? 0 : 1, borderColor: C.maroon }}>
+      <Animated.View style={{ transform: [{ translateX: nudge.interpolate({ inputRange: [0, 1], outputRange: [-3, 4] }) }] }}>
+        <Ionicons name="arrow-forward" size={22} color={C.maroon} />
+      </Animated.View>
+    </View>
+  );
+}
+
+/* The form inside an opened door. Customer = maroon, Agent = cream. */
+function SignIn({ side, onBack, navigation }: { side: Side; onBack: () => void; navigation: any }) {
+  const ins = useSafeAreaInsets();
+  const dark = side === 'customer';
+  const [val, setVal] = useState('');
+  const [msg, setMsg] = useState<LoginMsg>(null);
+  const [focus, setFocus] = useState(false);
+  const ref = useRef<any>(null);
+  // preventScroll: focusing must not scroll the door sideways on web.
+  useEffect(() => { const t = setTimeout(() => { const el = ref.current; if (Platform.OS === 'web' && el?.focus) el.focus({ preventScroll: true }); else el?.focus?.(); }, 60); return () => clearTimeout(t); }, []);
+  const ok = dark ? val.length === 10 : val.trim().length >= 3;
+  const ink = dark ? C.onDark : C.maroon, sub = dark ? C.onDarkMute : C.mute, accent = dark ? C.goldSoft : C.gold;
+
+  const send = () => {
+    if (!ok) return;
+    setMsg(null);
+    if (!dark) {
+      const a = findAgent(val);
+      if (!a) return setMsg({ icon: 'alert-circle', title: 'Agent ID not found', body: 'Check the ID on your joining letter, or ask the admin.' });
+      if (!a.active) return setMsg({ icon: 'lock-closed', title: 'This Agent ID is deactivated', body: 'Please contact the admin to activate your account.' });
+      return navigation.navigate('Otp', { phone: a.phone, role: 'agent', id: a.id, name: a.name });
+    }
+    const c = findCustomerByPhone(val);
+    if (!c) return setMsg({ icon: 'person-add-outline', title: 'This number is not registered', body: 'Ask a Shambhavi agent to create your account. You can log in once the admin approves it.' });
+    if (c.approval === 'Pending') return setMsg({ icon: 'time-outline', title: 'Waiting for approval', body: `Your account (${c.code}) is with the admin. Your agent will let you know once it's approved.` });
+    if (c.approval === 'Rejected') return setMsg({ icon: 'close-circle-outline', title: "Your account wasn't approved", body: `${c.rejectReason ? c.rejectReason + '. ' : ''}Please contact your agent.` });
+    if (c.status !== 'Active') return setMsg({ icon: 'lock-closed', title: 'Your account is on hold', body: 'Please call the mill to sort this out.' });
+    navigation.navigate('Otp', { phone: val, role: 'customer', id: c.id, name: c.owner.split(' ')[0] });
+  };
+
+  return (
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={{ flexGrow: 1, paddingTop: ins.top + 14, paddingHorizontal: 24, paddingBottom: ins.bottom + 24 }} keyboardShouldPersistTaps="handled">
+        <Row style={{ justifyContent: 'space-between' }}>
+          <Pressable onPress={onBack} hitSlop={10}><Ionicons name="arrow-back" size={22} color={dark ? C.goldSoft : C.maroon} /></Pressable>
+          <Logo light={dark} size={22} />
+          <View style={{ width: 22 }} />
+        </Row>
+
+        <View style={{ marginTop: 44 }}>
+          <Text style={{ fontFamily: F.label, fontSize: 11.5, letterSpacing: 2.5, color: accent }}>{dark ? 'CUSTOMER SIGN IN' : 'AGENT SIGN IN'}</Text>
+          <Text style={{ fontFamily: F.head, fontSize: 36, lineHeight: 42, color: ink, marginTop: 4 }}>{dark ? 'Welcome back' : 'Your Agent ID'}</Text>
+          <Text style={{ fontFamily: F.body, fontSize: 14, lineHeight: 21, color: sub, marginTop: 6 }}>
+            {dark ? 'Use the number your Shambhavi agent registered for you.' : "We'll send a code to the mobile number registered with your ID."}
+          </Text>
+        </View>
+
+        <Text style={{ fontFamily: F.label, fontSize: 11, letterSpacing: 1.6, color: sub, marginTop: 36 }}>{dark ? 'MOBILE NUMBER' : 'AGENT ID'}</Text>
+        <Row gap={10} style={{ marginTop: 6, borderBottomWidth: focus ? 2 : 1, borderColor: focus ? accent : dark ? 'rgba(232,212,180,.4)' : C.line, paddingBottom: focus ? 7 : 8 }}>
+          {dark ? <Text style={{ fontFamily: F.bodyMed, fontSize: 22, color: sub }}>+91</Text> : <Ionicons name="id-card-outline" size={22} color={accent} />}
+          <TextInput
+            ref={ref} value={val} onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
+            onChangeText={t => { setVal(dark ? t.replace(/\D/g, '') : t.toUpperCase().replace(/[^A-Z0-9]/g, '')); setMsg(null); }}
+            keyboardType={dark ? 'phone-pad' : 'default'} autoCapitalize={dark ? 'none' : 'characters'} autoCorrect={false} maxLength={dark ? 10 : 8}
+            placeholder={dark ? '98480 12345' : 'AG1'} placeholderTextColor={dark ? 'rgba(232,212,180,.35)' : '#C9B49A'}
+            returnKeyType="go" enterKeyHint="go" onSubmitEditing={send}
+            style={[{ flex: 1, fontFamily: F.bodyMed, fontSize: 22, letterSpacing: 1, color: ink, paddingVertical: 4 }, noOutline]}
+          />
+        </Row>
 
         {msg ? (
-          <Row gap={12} style={{ alignItems: 'flex-start', padding: 14, borderRadius: R.md, backgroundColor: C.goldSoft, marginBottom: 6 }}>
-            <Ionicons name={msg.icon} size={20} color={C.maroon} style={{ marginTop: 1 }} />
+          <Row gap={12} style={{ alignItems: 'flex-start', padding: 14, borderRadius: R.md, marginTop: 18, backgroundColor: dark ? 'rgba(232,201,122,.14)' : C.goldSoft, borderWidth: dark ? 1 : 0, borderColor: 'rgba(232,201,122,.35)' }}>
+            <Ionicons name={msg.icon} size={20} color={dark ? C.goldSoft : C.maroon} style={{ marginTop: 1 }} />
             <View style={{ flex: 1 }}>
-              <Text style={{ fontFamily: F.bodySemi, fontSize: 14, color: C.maroon }}>{msg.title}</Text>
-              <Text style={{ fontFamily: F.body, fontSize: 13, lineHeight: 19, color: C.maroon, marginTop: 2 }}>{msg.body}</Text>
+              <Text style={{ fontFamily: F.bodySemi, fontSize: 14, color: dark ? C.onDark : C.maroon }}>{msg.title}</Text>
+              <Text style={{ fontFamily: F.body, fontSize: 13, lineHeight: 19, color: dark ? C.onDarkMute : C.maroon, marginTop: 2 }}>{msg.body}</Text>
             </View>
           </Row>
         ) : null}
 
-        <Btn title={isAgent ? 'Continue' : 'Send OTP'} disabled={!ok} onPress={send} style={{ marginTop: 8 }} />
-
-        {!staff ? (
-          <Pressable onPress={() => navigation.navigate('Login', { staff: true })} style={{ alignSelf: 'center', marginTop: 20, padding: 6 }}>
-            <Text style={{ fontFamily: F.bodyMed, color: C.mute, fontSize: 13.5 }}>Admin, Godown or Delivery? <Text style={{ color: C.gold }}>Staff login →</Text></Text>
-          </Pressable>
-        ) : null}
-
-        <View style={{ marginTop: 26, padding: 14, borderRadius: R.md, backgroundColor: C.bg2 }}>
-          <Small>
-            <Text style={{ fontFamily: F.bodySemi, color: C.maroon }}>Preview tip: </Text>
-            {staff ? 'enter any 10-digit number. ' : isAgent ? 'try AG1 to AG4. AG5 is deactivated. '
-              : 'approved 98480 12345 · pending 97311 44556 · rejected 90190 33445. '}
-            The OTP is 123456.
-          </Small>
-        </View>
+        <View style={{ flex: 1, minHeight: 30 }} />
+        <Btn title={dark ? 'Send OTP' : 'Continue'} icon="arrow-forward" variant={dark ? 'gold' : 'primary'} disabled={!ok} onPress={send} />
+        <Text style={{ fontFamily: F.body, fontSize: 12, lineHeight: 18, color: sub, textAlign: 'center', marginTop: 16 }}>
+          Preview: {dark ? 'approved 98480 12345 · pending 97311 44556 · rejected 90190 33445' : 'AG1 to AG4 work · AG5 is deactivated'} · OTP 123456
+        </Text>
       </ScrollView>
     </KeyboardAvoidingView>
   );
