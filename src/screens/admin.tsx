@@ -3,8 +3,8 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, Pressable, ScrollView, TextInput, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { C, F, R, rupee } from '../theme';
-import { APPROVAL_TONE, Badge, Btn, Card, Chip, Empty, Eyebrow, Field, Footer, H2, H3, KV, MaroonCard, Row, Screen, Small, fmtDate } from '../ui';
-import { Approval, PAY_LABEL, STAFF, digits10, orderKg, orderTotal, productById } from '../data';
+import { APPROVAL_TONE, bags, Badge, Btn, Card, Chip, Empty, Eyebrow, Field, Footer, H2, H3, KV, MaroonCard, Row, Screen, Small, fmtDate } from '../ui';
+import { Approval, Customer, Order, PAY_LABEL, STAFF, digits10, orderKg, orderTotal, productById } from '../data';
 import { Stage, stageOf, useStore } from '../store';
 import { CustomerInfo } from './agent';
 import { Sheet } from './delivery';
@@ -151,93 +151,199 @@ export function AdminDashboard({ navigation }: any) {
   );
 }
 
-/* ---------- Customers table ---------- */
-const COLS = [
-  { k: 'name', t: 'Customer name', w: 180 },
-  { k: 'code', t: 'Customer ID', w: 118 },
-  { k: 'agentId', t: 'Agent ID', w: 74 },
-  { k: 'agent', t: 'Agent name', w: 116 },
-  { k: 'area', t: 'Area', w: 128 },
-  { k: 'status', t: 'Status', w: 98 },
-];
+/* ---------- Customers (simple list) ---------- */
+type CT = 'Pending' | 'Approved' | 'Rejected';
+const CT_LABEL: Record<CT, string> = { Pending: 'Waiting', Approved: 'Approved', Rejected: 'Rejected' };
 
-function FilterRow({ label, items, value, onChange }: { label: string; items: { k: string; l: string }[]; value: string; onChange: (k: string) => void }) {
+export function SimpleTabs<T extends string>({ tabs, value, onChange }: { tabs: { k: T; l: string; n: number }[]; value: T; onChange: (k: T) => void }) {
   return (
-    <View style={{ marginBottom: 10 }}>
-      <Text style={{ fontFamily: F.label, fontSize: 10.5, letterSpacing: 1.4, color: C.mute, marginBottom: 6 }}>{label}</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -18 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 18 }}>
-        {items.map(i => <Chip key={i.k} label={i.l} on={value === i.k} onPress={() => onChange(i.k)} />)}
-      </ScrollView>
-    </View>
+    <Row gap={0} style={{ backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: R.lg, padding: 4 }}>
+      {tabs.map(t => {
+        const on = t.k === value;
+        return (
+          <Pressable key={t.k} onPress={() => onChange(t.k)} style={{ flex: 1, alignItems: 'center', paddingVertical: 9, borderRadius: R.md, backgroundColor: on ? C.maroon : 'transparent' }}>
+            <Text style={{ fontFamily: F.price, fontSize: 18, color: on ? C.goldSoft : C.ink }}>{t.n}</Text>
+            <Text style={{ fontFamily: F.bodyMed, fontSize: 12, color: on ? C.onDark : C.mute }} numberOfLines={1}>{t.l}</Text>
+          </Pressable>
+        );
+      })}
+    </Row>
+  );
+}
+
+function SearchBox({ value, onChange, placeholder, onFilter, filterCount }: { value: string; onChange: (t: string) => void; placeholder: string; onFilter?: () => void; filterCount?: number }) {
+  return (
+    <Row gap={10} style={{ marginTop: 14 }}>
+      <Row gap={8} style={{ flex: 1, height: 44, borderRadius: R.pill, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, paddingHorizontal: 14 }}>
+        <Ionicons name="search" size={16} color={C.mute} />
+        <TextInput value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor="#A08A7A" style={[{ flex: 1, fontFamily: F.body, fontSize: 14, color: C.ink }, noOutline]} />
+        {value ? <Pressable onPress={() => onChange('')} hitSlop={8}><Ionicons name="close-circle" size={17} color={C.mute} /></Pressable> : null}
+      </Row>
+      {onFilter ? (
+        <Pressable onPress={onFilter} style={{ height: 44, paddingHorizontal: 14, borderRadius: R.pill, borderWidth: 1, borderColor: filterCount ? C.maroon : C.line, backgroundColor: filterCount ? C.maroon : C.card, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Ionicons name="options-outline" size={17} color={filterCount ? C.goldSoft : C.maroon} />
+          <Text style={{ fontFamily: F.bodyMed, fontSize: 13.5, color: filterCount ? C.bg : C.maroon }}>Filter{filterCount ? ` · ${filterCount}` : ''}</Text>
+        </Pressable>
+      ) : null}
+    </Row>
+  );
+}
+
+function Tag({ label, onRemove }: { label: string; onRemove: () => void }) {
+  return (
+    <Pressable onPress={onRemove} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 6, borderRadius: R.pill, backgroundColor: C.bg2 }}>
+      <Text style={{ fontFamily: F.bodyMed, fontSize: 12.5, color: C.maroon }}>{label}</Text>
+      <Ionicons name="close" size={14} color={C.maroon} />
+    </Pressable>
+  );
+}
+
+const REJECT = ['Address could not be verified', 'Duplicate account', 'Incomplete details', 'Outside delivery area'];
+const LIMITS = [0, 25000, 50000, 100000];
+
+export function ApproveSheet({ c, open, onClose, mode = 'approve' }: { c?: Customer; open: boolean; onClose: () => void; mode?: 'approve' | 'limit' }) {
+  const { approveCustomer, setCreditLimit } = useStore();
+  const [limit, setLimit] = useState(String(c?.creditLimit ?? 0));
+  useEffect(() => { setLimit(String(c?.creditLimit ?? 0)); }, [c?.id, open]);
+  if (!c) return null;
+  const lim = Number(limit) || 0;
+  return (
+    <Sheet open={open} onClose={onClose}>
+      <H3>{mode === 'limit' ? 'Change credit limit' : `Approve ${c.name}?`}</H3>
+      <Small style={{ marginTop: 4, marginBottom: 16 }}>{mode === 'limit' ? 'How much can this customer buy on credit?' : 'They can log in and order right away. How much can they buy on credit? Pick "No credit" for cash or advance only.'}</Small>
+      <Text style={{ fontFamily: F.label, fontSize: 10.5, letterSpacing: 1.4, color: C.mute, marginBottom: 6 }}>CREDIT LIMIT</Text>
+      <Row gap={6} style={{ borderWidth: 1, borderColor: C.line, borderRadius: R.md, backgroundColor: C.card, paddingHorizontal: 14, height: 52 }}>
+        <Text style={{ fontFamily: F.price, fontSize: 20, color: C.mute }}>₹</Text>
+        <TextInput value={limit} onChangeText={t => setLimit(t.replace(/\D/g, ''))} keyboardType="number-pad" style={[{ flex: 1, fontFamily: F.price, fontSize: 20, color: C.ink }, noOutline]} />
+      </Row>
+      <Row gap={8} style={{ marginTop: 10, flexWrap: 'wrap' }}>
+        {LIMITS.map(l => <Chip key={l} label={l ? rupee(l) : 'No credit'} on={lim === l} onPress={() => setLimit(String(l))} />)}
+      </Row>
+      <Btn title={mode === 'limit' ? `Save ${lim ? rupee(lim) : 'no credit'}` : `Approve${lim ? ` with ${rupee(lim)} credit` : ' · no credit'}`} icon="checkmark" full style={{ marginTop: 20 }}
+        onPress={() => { mode === 'limit' ? setCreditLimit(c.id, lim) : approveCustomer(c.id, lim); onClose(); }} />
+    </Sheet>
+  );
+}
+
+export function RejectSheet({ c, open, onClose }: { c?: Customer; open: boolean; onClose: () => void }) {
+  const rejectCustomer = useStore(s => s.rejectCustomer);
+  const [reason, setReason] = useState('');
+  const [other, setOther] = useState('');
+  useEffect(() => { setReason(''); setOther(''); }, [c?.id, open]);
+  if (!c) return null;
+  const finalReason = reason === 'Other' ? other.trim() : reason;
+  return (
+    <Sheet open={open} onClose={onClose}>
+      <H3>Reject {c.name}?</H3>
+      <Small style={{ marginTop: 4, marginBottom: 14 }}>The agent ({c.agentId}) will see this reason. The customer can't log in.</Small>
+      <Row gap={8} style={{ flexWrap: 'wrap' }}>
+        {[...REJECT, 'Other'].map(r => <Chip key={r} label={r} on={reason === r} onPress={() => setReason(r)} />)}
+      </Row>
+      {reason === 'Other' ? <View style={{ marginTop: 12 }}><Field value={other} onChangeText={setOther} placeholder="Write the reason" autoFocus /></View> : null}
+      <Btn title="Reject customer" variant="danger" full disabled={!finalReason} style={{ marginTop: 18 }} onPress={() => { rejectCustomer(c.id, finalReason); onClose(); }} />
+    </Sheet>
   );
 }
 
 export function AdminCustomers({ navigation, route }: any) {
   const { customers, agents } = useStore();
-  const [status, setStatus] = useState<string>(route.params?.status ?? 'All');
-  const [agent, setAgent] = useState<string>(route.params?.agent ?? 'All');
-  const [area, setArea] = useState('All');
+  const initTab = (s?: string): CT => (s === 'Approved' || s === 'Rejected' || s === 'Pending' ? s : customers.some(c => c.approval === 'Pending') ? 'Pending' : 'Approved');
+  const [tab, setTab] = useState<CT>(initTab(route.params?.status));
+  const [agent, setAgent] = useState<string>(route.params?.agent && route.params.agent !== 'All' ? route.params.agent : '');
+  const [area, setArea] = useState('');
   const [q, setQ] = useState('');
+  const [filters, setFilters] = useState(false);
+  const [act, setAct] = useState<{ c: Customer; kind: 'approve' | 'reject' } | null>(null);
   useEffect(() => {
-    if (route.params?.status) setStatus(route.params.status);
-    if (route.params?.agent) setAgent(route.params.agent);
+    if (route.params?.status) setTab(initTab(route.params.status));
+    if (route.params?.agent) setAgent(route.params.agent === 'All' ? '' : route.params.agent);
   }, [route.params?.status, route.params?.agent]);
+
   const areas = Array.from(new Set(customers.map(c => c.area))).sort();
   const nq = q.trim().toLowerCase();
-  const list = customers
-    .filter(c => (status === 'All' || c.approval === status) && (agent === 'All' || c.agentId === agent) && (area === 'All' || c.area === area))
-    .filter(c => !nq || [c.name, c.code, c.owner, c.phone].join(' ').toLowerCase().includes(nq))
-    .sort((a, b) => (a.approval === 'Pending' ? 0 : 1) - (b.approval === 'Pending' ? 0 : 1) || b.joined.localeCompare(a.joined));
-  const anyFilter = status !== 'All' || agent !== 'All' || area !== 'All' || !!nq;
+  const base = customers.filter(c => (!agent || c.agentId === agent) && (!area || c.area === area) && (!nq || [c.name, c.code, c.owner, c.phone].join(' ').toLowerCase().includes(nq)));
+  const list = base.filter(c => c.approval === tab).sort((a, b) => b.joined.localeCompare(a.joined));
+  const ag = agents.find(a => a.id === agent);
 
   return (
     <Screen>
       <H2>Customers</H2>
-      <Row gap={8} style={{ marginTop: 14, marginBottom: 14, height: 42, borderRadius: R.pill, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, paddingHorizontal: 14 }}>
-        <Ionicons name="search" size={16} color={C.mute} />
-        <TextInput value={q} onChangeText={setQ} placeholder="Search name, ID or mobile" placeholderTextColor="#A08A7A" style={[{ flex: 1, fontFamily: F.body, fontSize: 14, color: C.ink }, noOutline]} />
-      </Row>
-      <FilterRow label="STATUS" value={status} onChange={setStatus} items={['All', 'Pending', 'Approved', 'Rejected'].map(k => ({ k, l: k }))} />
-      <FilterRow label="AGENT" value={agent} onChange={setAgent} items={[{ k: 'All', l: 'All agents' }, ...agents.map(a => ({ k: a.id, l: `${a.id} · ${a.name.split(' ')[0]}` }))]} />
-      <FilterRow label="AREA" value={area} onChange={setArea} items={[{ k: 'All', l: 'All areas' }, ...areas.map(a => ({ k: a, l: a }))]} />
+      <View style={{ marginTop: 14 }}>
+        <SimpleTabs<CT> value={tab} onChange={setTab} tabs={(['Pending', 'Approved', 'Rejected'] as CT[]).map(k => ({ k, l: CT_LABEL[k], n: base.filter(c => c.approval === k).length }))} />
+      </View>
+      <SearchBox value={q} onChange={setQ} placeholder="Search name, ID or mobile" onFilter={() => setFilters(true)} filterCount={(agent ? 1 : 0) + (area ? 1 : 0)} />
+      {agent || area ? (
+        <Row gap={8} style={{ marginTop: 10, flexWrap: 'wrap' }}>
+          {ag ? <Tag label={`${ag.id} ${ag.name.split(' ')[0]}`} onRemove={() => setAgent('')} /> : null}
+          {area ? <Tag label={area} onRemove={() => setArea('')} /> : null}
+        </Row>
+      ) : null}
 
-      <Row style={{ justifyContent: 'space-between', marginTop: 8, marginBottom: 10 }}>
-        <Small>{list.length} {list.length === 1 ? 'customer' : 'customers'} · scroll the table sideways</Small>
-        {anyFilter ? <Pressable onPress={() => { setStatus('All'); setAgent('All'); setArea('All'); setQ(''); }} hitSlop={8}><Text style={{ fontFamily: F.bodyMed, fontSize: 13, color: C.gold }}>Clear</Text></Pressable> : null}
-      </Row>
-
-      {list.length === 0 ? <Empty icon="people-outline" title="No customers match" sub="Try another filter." /> : (
-        <View style={{ borderRadius: R.lg, borderWidth: 1, borderColor: C.line, overflow: 'hidden', backgroundColor: C.card }}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <View>
-              <Row gap={0} style={{ backgroundColor: C.maroon }}>
-                {COLS.map(c => <Text key={c.k} style={{ width: c.w, paddingHorizontal: 12, paddingVertical: 11, fontFamily: F.label, fontSize: 10.5, letterSpacing: 1.1, color: C.goldSoft }}>{c.t.toUpperCase()}</Text>)}
+      <View style={{ height: 16 }} />
+      {list.length === 0 ? (
+        <Empty icon={tab === 'Pending' ? 'checkmark-done-outline' : 'people-outline'} title={tab === 'Pending' ? 'No one is waiting' : `No ${CT_LABEL[tab].toLowerCase()} customers`} sub={tab === 'Pending' ? 'New customers added by agents will show up here.' : agent || area || nq ? 'Try clearing the search or filters.' : undefined} />
+      ) : list.map(c => {
+        const a = agents.find(x => x.id === c.agentId);
+        return (
+          <Card key={c.id} style={{ marginBottom: 12 }} onPress={() => navigation.navigate('AdminCustomer', { id: c.id })}>
+            <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <Text style={{ flex: 1, fontFamily: F.bodySemi, fontSize: 16, color: C.ink, paddingRight: 10 }} numberOfLines={1}>{c.name}</Text>
+              <Badge label={CT_LABEL[c.approval]} tone={APPROVAL_TONE[c.approval]} />
+            </Row>
+            <Row gap={6} style={{ marginTop: 6 }}>
+              <Ionicons name="person-circle-outline" size={16} color={C.gold} />
+              <Text style={{ fontFamily: F.body, fontSize: 13.5, color: C.ink }} numberOfLines={1}>Added by <Text style={{ fontFamily: F.bodySemi }}>{a?.name ?? c.agentId}</Text> ({c.agentId}) · {fmtDate(c.joined, false)}</Text>
+            </Row>
+            <Row gap={6} style={{ marginTop: 4 }}>
+              <Ionicons name="location-outline" size={16} color={C.gold} />
+              <Small numberOfLines={1}>{c.area} · {c.phone}</Small>
+            </Row>
+            {c.approval === 'Approved' ? (
+              <Row gap={6} style={{ marginTop: 4 }}>
+                <Ionicons name="wallet-outline" size={16} color={C.gold} />
+                <Small>{c.creditLimit ? `Credit ${rupee(c.creditLimit)} · ${rupee(c.outstanding)} due` : 'No credit'}{c.status !== 'Active' ? ' · On hold' : ''}</Small>
               </Row>
-              {list.map((c, i) => {
-                const a = agents.find(x => x.id === c.agentId);
-                const cell = { paddingHorizontal: 12, paddingVertical: 13, fontFamily: F.body, fontSize: 13.5, color: C.ink } as const;
-                return (
-                  <Pressable key={c.id} onPress={() => navigation.navigate('AdminCustomer', { id: c.id })} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', borderTopWidth: i ? 1 : 0, borderColor: C.line, backgroundColor: pressed ? C.bg2 : i % 2 ? C.bg : C.card })}>
-                    <Text style={[cell, { width: COLS[0].w, fontFamily: F.bodyMed }]} numberOfLines={1}>{c.name}</Text>
-                    <Text style={[cell, { width: COLS[1].w }]}>{c.code}</Text>
-                    <Text style={[cell, { width: COLS[2].w, fontFamily: F.bodySemi, color: C.maroon }]}>{c.agentId}</Text>
-                    <Text style={[cell, { width: COLS[3].w }]} numberOfLines={1}>{a?.name ?? '-'}</Text>
-                    <Text style={[cell, { width: COLS[4].w }]} numberOfLines={1}>{c.area}</Text>
-                    <View style={{ width: COLS[5].w, paddingHorizontal: 12 }}><Badge label={c.approval} tone={APPROVAL_TONE[c.approval]} /></View>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </ScrollView>
-        </View>
-      )}
+            ) : null}
+            {c.approval === 'Rejected' && c.rejectReason ? (
+              <Row gap={6} style={{ marginTop: 4 }}>
+                <Ionicons name="close-circle-outline" size={16} color={C.red} />
+                <Text style={{ flex: 1, fontFamily: F.body, fontSize: 12.5, color: C.red }} numberOfLines={1}>{c.rejectReason}</Text>
+              </Row>
+            ) : null}
+            {c.approval === 'Pending' ? (
+              <Row gap={10} style={{ marginTop: 14 }}>
+                <Btn title="Reject" icon="close" variant="outline" small style={{ flex: 1 }} onPress={() => setAct({ c, kind: 'reject' })} />
+                <Btn title="Approve" icon="checkmark" small style={{ flex: 1 }} onPress={() => setAct({ c, kind: 'approve' })} />
+              </Row>
+            ) : null}
+          </Card>
+        );
+      })}
+
+      <Sheet open={filters} onClose={() => setFilters(false)}>
+        <H3>Filter customers</H3>
+        <Text style={{ fontFamily: F.label, fontSize: 10.5, letterSpacing: 1.4, color: C.mute, marginTop: 16, marginBottom: 8 }}>ADDED BY AGENT</Text>
+        <Row gap={8} style={{ flexWrap: 'wrap' }}>
+          <Chip label="Any agent" on={!agent} onPress={() => setAgent('')} />
+          {agents.map(a => <Chip key={a.id} label={`${a.id} ${a.name.split(' ')[0]}`} on={agent === a.id} onPress={() => setAgent(a.id)} />)}
+        </Row>
+        <Text style={{ fontFamily: F.label, fontSize: 10.5, letterSpacing: 1.4, color: C.mute, marginTop: 18, marginBottom: 8 }}>AREA</Text>
+        <Row gap={8} style={{ flexWrap: 'wrap' }}>
+          <Chip label="Any area" on={!area} onPress={() => setArea('')} />
+          {areas.map(a => <Chip key={a} label={a} on={area === a} onPress={() => setArea(a)} />)}
+        </Row>
+        <Row gap={10} style={{ marginTop: 20 }}>
+          <Btn title="Clear" variant="outline" style={{ flex: 1 }} onPress={() => { setAgent(''); setArea(''); }} />
+          <Btn title="Show results" style={{ flex: 1.4 }} onPress={() => setFilters(false)} />
+        </Row>
+      </Sheet>
+      <ApproveSheet c={act?.c} open={act?.kind === 'approve'} onClose={() => setAct(null)} />
+      <RejectSheet c={act?.c} open={act?.kind === 'reject'} onClose={() => setAct(null)} />
     </Screen>
   );
 }
 
 /* ---------- Customer review ---------- */
-const REJECT = ['Address could not be verified', 'Duplicate account', 'Incomplete details', 'Outside delivery area'];
-const LIMITS = [0, 25000, 50000, 100000];
 
 export function AdminCustomer({ navigation, route }: any) {
   const c = useStore(s => s.customers.find(x => x.id === route.params.id));
@@ -440,34 +546,93 @@ export function AdminMore() {
   );
 }
 
-/* ---------- Orders ---------- */
-const OF: { k: 'All' | Stage; l: string }[] = [
-  { k: 'All', l: 'All' }, { k: 'Approval', l: 'Approval' }, { k: 'New', l: 'New' }, { k: 'Processing', l: 'Processing' },
-  { k: 'Packed', l: 'Packed' }, { k: 'On the way', l: 'On the way' }, { k: 'Delivered', l: 'Delivered' }, { k: 'Closed', l: 'Cancelled' },
-];
+/* ---------- Orders (simple list) ---------- */
+type OT = 'approve' | 'godown' | 'way' | 'done';
+const OT_OF = (o: Order): OT => { const s = stageOf(o); return s === 'Approval' ? 'approve' : s === 'On the way' ? 'way' : s === 'Delivered' || s === 'Closed' ? 'done' : 'godown'; };
+const STAGE_TO_OT: Record<string, OT> = { Approval: 'approve', New: 'godown', Processing: 'godown', Packed: 'godown', 'On the way': 'way', Delivered: 'done', Closed: 'done' };
+
+export function orderSays(o: Order): { text: string; icon: keyof typeof Ionicons.glyphMap; strong?: boolean } {
+  const d = STAFF.find(x => x.id === o.deliveryId);
+  switch (o.status) {
+    case 'Pending Approval': return { text: 'Waiting for your approval · over credit limit', icon: 'alert-circle', strong: true };
+    case 'Order Placed': case 'Approved': return { text: 'New at the godown', icon: 'time-outline' };
+    case 'Processing': return { text: 'Godown is packing it', icon: 'construct-outline' };
+    case 'Packed': return { text: 'Packed · needs a delivery person', icon: 'bicycle-outline', strong: true };
+    case 'Assigned for Delivery': return { text: `With ${d?.name ?? 'delivery'} · ${o.pickedUpAt ? 'picked up' : 'to pick up'}`, icon: 'bicycle-outline' };
+    case 'Out for Delivery': return { text: `Out for delivery with ${d?.name ?? 'delivery'}`, icon: 'navigate-outline' };
+    case 'Delivered': case 'Completed': return { text: `Delivered${o.proof?.received ? ` · ${rupee(o.proof.received)} collected` : ''}`, icon: 'checkmark-circle' };
+    case 'Rejected': return { text: 'Rejected', icon: 'close-circle-outline' };
+    default: return { text: 'Cancelled', icon: 'close-circle-outline' };
+  }
+}
 
 export function AdminOrders({ navigation, route }: any) {
-  const { orders, customers } = useStore();
-  const [f, setF] = useState<'All' | Stage>(route.params?.stage ?? 'All');
+  const { orders, customers, approveOrder } = useStore();
+  const pick = (st?: string): OT => (st && STAGE_TO_OT[st]) || (orders.some(o => OT_OF(o) === 'approve') ? 'approve' : 'godown');
+  const [tab, setTab] = useState<OT>(pick(route.params?.stage));
   const [q, setQ] = useState('');
-  useEffect(() => { if (route.params?.stage) setF(route.params.stage); }, [route.params?.stage]);
+  const [assign, setAssign] = useState<Order | undefined>();
+  const [reject, setReject] = useState<Order | undefined>();
+  const [reason, setReason] = useState('');
+  const rejectOrder = useStore(s => s.rejectOrder);
+  useEffect(() => { if (route.params?.stage) setTab(pick(route.params.stage)); }, [route.params?.stage]);
   const nq = q.trim().toLowerCase();
-  const list = orders
-    .filter(o => f === 'All' || stageOf(o) === f)
-    .filter(o => !nq || [o.orderNo, o.invoiceNo ?? '', customers.find(c => c.id === o.customerId)?.name ?? ''].join(' ').toLowerCase().includes(nq))
-    .sort((a, b) => b.placedAt.localeCompare(a.placedAt));
-  const count = (k: 'All' | Stage) => (k === 'All' ? orders.length : orders.filter(o => stageOf(o) === k).length);
+  const base = orders.filter(o => !nq || [o.orderNo, o.invoiceNo ?? '', customers.find(c => c.id === o.customerId)?.name ?? ''].join(' ').toLowerCase().includes(nq));
+  const list = base.filter(o => OT_OF(o) === tab).sort((a, b) => (tab === 'done' ? b.placedAt.localeCompare(a.placedAt) : a.placedAt.localeCompare(b.placedAt)));
+  const n = (k: OT) => base.filter(o => OT_OF(o) === k).length;
   return (
     <Screen>
       <H2>Orders</H2>
-      <Row gap={8} style={{ marginTop: 14, marginBottom: 14, height: 42, borderRadius: R.pill, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, paddingHorizontal: 14 }}>
-        <Ionicons name="search" size={16} color={C.mute} />
-        <TextInput value={q} onChangeText={setQ} placeholder="Search order, invoice or shop" placeholderTextColor="#A08A7A" style={[{ flex: 1, fontFamily: F.body, fontSize: 14, color: C.ink }, noOutline]} />
-      </Row>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14, marginHorizontal: -18 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 18 }}>
-        {OF.map(x => <Chip key={x.k} label={`${x.l} · ${count(x.k)}`} on={f === x.k} onPress={() => setF(x.k)} />)}
-      </ScrollView>
-      {list.length === 0 ? <Empty icon="receipt-outline" title="No orders here" /> : list.map(o => <OrderRow key={o.id} o={o} showCustomer onPress={() => navigation.navigate('AdminOrder', { id: o.id })} />)}
+      <View style={{ marginTop: 14 }}>
+        <SimpleTabs<OT> value={tab} onChange={setTab} tabs={[
+          { k: 'approve', l: 'To approve', n: n('approve') },
+          { k: 'godown', l: 'In godown', n: n('godown') },
+          { k: 'way', l: 'On the way', n: n('way') },
+          { k: 'done', l: 'Done', n: n('done') },
+        ]} />
+      </View>
+      <SearchBox value={q} onChange={setQ} placeholder="Search order, invoice or shop" />
+      <View style={{ height: 16 }} />
+      {list.length === 0 ? (
+        <Empty icon={tab === 'approve' ? 'checkmark-done-outline' : 'receipt-outline'} title={tab === 'approve' ? 'Nothing to approve' : tab === 'godown' ? 'Nothing in the godown' : tab === 'way' ? 'Nothing on the road' : 'No finished orders yet'} />
+      ) : list.map(o => {
+        const c = customers.find(x => x.id === o.customerId);
+        const say = orderSays(o);
+        const bagsN = o.lines.reduce((s, l) => s + l.qty, 0);
+        return (
+          <Card key={o.id} style={{ marginBottom: 12, borderColor: say.strong ? C.gold : C.line }} onPress={() => navigation.navigate('AdminOrder', { id: o.id })}>
+            <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <View style={{ flex: 1, paddingRight: 10 }}>
+                <Text style={{ fontFamily: F.bodySemi, fontSize: 16, color: C.ink }} numberOfLines={1}>{c?.name}</Text>
+                <Small>{o.orderNo} · {fmtDate(o.placedAt)}</Small>
+              </View>
+              <Text style={{ fontFamily: F.price, fontSize: 16, color: C.ink }}>{rupee(orderTotal(o))}</Text>
+            </Row>
+            <Small style={{ marginTop: 6 }}>{bags(bagsN)} · {orderKg(o)} kg · {PAY_LABEL[o.method]}</Small>
+            <Row gap={8} style={{ marginTop: 10, paddingVertical: 8, paddingHorizontal: 10, borderRadius: R.sm, backgroundColor: say.strong ? C.goldSoft : C.bg2 }}>
+              <Ionicons name={say.icon} size={16} color={C.maroon} />
+              <Text style={{ flex: 1, fontFamily: say.strong ? F.bodySemi : F.bodyMed, fontSize: 13, color: C.maroon }}>{say.text}</Text>
+            </Row>
+            {o.status === 'Pending Approval' ? (
+              <Row gap={10} style={{ marginTop: 12 }}>
+                <Btn title="Reject" icon="close" variant="outline" small style={{ flex: 1 }} onPress={() => { setReason(''); setReject(o); }} />
+                <Btn title="Approve" icon="checkmark" small style={{ flex: 1 }} onPress={() => approveOrder(o.id)} />
+              </Row>
+            ) : o.status === 'Packed' ? (
+              <Btn title="Assign delivery" icon="bicycle" variant="gold" small full style={{ marginTop: 12 }} onPress={() => setAssign(o)} />
+            ) : null}
+          </Card>
+        );
+      })}
+      <AssignSheet key={assign?.id} open={!!assign} order={assign} onClose={() => setAssign(undefined)} />
+      <Sheet open={!!reject} onClose={() => setReject(undefined)}>
+        <H3>Reject {reject?.orderNo}?</H3>
+        <Small style={{ marginTop: 4, marginBottom: 14 }}>The customer sees this reason on their order.</Small>
+        <Row gap={8} style={{ flexWrap: 'wrap' }}>
+          {ORDER_REJECT.map(r => <Chip key={r} label={r} on={reason === r} onPress={() => setReason(r)} />)}
+        </Row>
+        <Btn title="Reject order" variant="danger" full disabled={!reason} style={{ marginTop: 18 }} onPress={() => { rejectOrder(reject!.id, reason); setReject(undefined); }} />
+      </Sheet>
     </Screen>
   );
 }

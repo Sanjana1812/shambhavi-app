@@ -2,9 +2,9 @@
 export const C = {
   bg: '#FAF4EB',
   bg2: '#E8D4B4',
-  card: '#FAF4EB',
+  card: '#F8EEDC',
   cream: '#FAF4EB',
-  bar: '#FAF4EB', // website main background: header, tab bar, bottom bars
+  bar: '#F2E3CD', // website main background: header, tab bar, bottom bars
   maroon: '#2A0808',
   maroon2: '#4A1414',
   maroon3: '#5A1A1A',

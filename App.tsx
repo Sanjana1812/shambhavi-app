@@ -214,7 +214,7 @@ export default function App() {
   // On a desktop browser, show the app in a phone-width column.
   return (
     <SafeAreaProvider>
-      <View style={{ flex: 1, backgroundColor: C.bg, alignItems: 'center' }}>
+      <View style={{ flex: 1, backgroundColor: Platform.OS === 'web' ? C.bg2 : C.bg, alignItems: 'center' }}>
         <View style={{ flex: 1, width: '100%', maxWidth: Platform.OS === 'web' ? 480 : undefined, backgroundColor: C.bg, overflow: 'hidden' }}>
           <NavigationContainer ref={navRef} theme={navTheme} key={role ?? 'out'}>
             <StatusBar style="dark" />
