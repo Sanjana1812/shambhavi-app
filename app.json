@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "backgroundColor": "#F2E3CD",
+    "backgroundColor": "#FAF4EB",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "in.shambhavitrading.app"
@@ -25,7 +25,7 @@
       "favicon": "./assets/favicon.png",
       "name": "Shambhavi Trading",
       "themeColor": "#2A0808",
-      "backgroundColor": "#F2E3CD"
+      "backgroundColor": "#FAF4EB"
     },
     "plugins": [
       [
