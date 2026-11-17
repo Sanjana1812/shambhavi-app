@@ -25,6 +25,7 @@ import { Orders, OrderDetail, Invoice } from './src/screens/orders';
 import { RoleHeader, DeliveryToday, DeliveryDetail, DeliveryConfirm, DeliveryDone, DeliveryCash, DeliveryProfile } from './src/screens/delivery';
 import { AgentHome, AgentCustomers, AgentCustomer, AddCustomer, CustomerAdded, AgentProfile } from './src/screens/agent';
 import { AdminDashboard, AdminCustomers, AdminCustomer, AdminAgents, AgentForm, AdminMore, AdminOrders, AdminOrder } from './src/screens/admin';
+import { AdminPayments, AdminCash, AdminReports, AdminStaff, StaffForm } from './src/screens/admin2';
 import { GodownQueue, GodownOrder, GodownStock, GodownProfile } from './src/screens/godown';
 import { Account, Dues, Payments, Invoices, Notifications, PayDues, Gateway } from './src/screens/account';
 
@@ -183,6 +184,11 @@ function Root() {
         <Stack.Screen name="AdminCustomer" component={AdminCustomer} options={{ title: 'Customer' }} />
         <Stack.Screen name="AdminOrder" component={AdminOrder} options={{ title: 'Order' }} />
         <Stack.Screen name="AgentForm" component={AgentForm} options={{ title: 'Agent' }} />
+        <Stack.Screen name="AdminPayments" component={AdminPayments} options={{ title: 'Payments and dues' }} />
+        <Stack.Screen name="AdminCash" component={AdminCash} options={{ title: 'Cash from delivery' }} />
+        <Stack.Screen name="AdminReports" component={AdminReports} options={{ title: 'Reports' }} />
+        <Stack.Screen name="AdminStaff" component={AdminStaff} options={{ title: 'Staff' }} />
+        <Stack.Screen name="StaffForm" component={StaffForm} options={{ title: 'Staff' }} />
       </Stack.Navigator>
     );
   if (role === 'godown')

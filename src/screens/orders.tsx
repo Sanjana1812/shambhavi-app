@@ -3,8 +3,8 @@ import { View, Text, Pressable, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { C, F, R, rupee } from '../theme';
 import { Badge, Btn, Card, Chip, Divider, Empty, Eyebrow, H1, H2, H3, KV, Logo, Ornament, P, ProductThumb, Row, Screen, Small, fmtDate } from '../ui';
-import { Order, OrderStatus, PAY_LABEL, STAFF, gstRate, lineTotal, orderTax, orderTotal, productById } from '../data';
-import { useStore } from '../store';
+import { Order, OrderStatus, PAY_LABEL, gstRate, lineTotal, orderTax, orderTotal, productById } from '../data';
+import { useStore, findStaff, deliveryStaff } from '../store';
 
 const DONE = ['Completed', 'Cancelled', 'Rejected'];
 
@@ -89,7 +89,7 @@ export function OrderDetail({ navigation, route }: any) {
   const o = useStore(s => s.orders.find(x => x.id === route.params.id))!;
   const cancel = useStore(s => s.cancelOrder);
   const [confirm, setConfirm] = useState(false);
-  const agent = STAFF.find(a => a.id === o.deliveryId);
+  const agent = findStaff(o.deliveryId);
   const total = orderTotal(o);
   const canCancel = ['Order Placed', 'Pending Approval', 'Approved', 'Processing'].includes(o.status);
   const special = ['Pending Approval', 'Rejected', 'Cancelled'].includes(o.status);

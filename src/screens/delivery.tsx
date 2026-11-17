@@ -8,8 +8,8 @@ import * as ImagePicker from 'expo-image-picker';
 import Svg, { Path } from 'react-native-svg';
 import { C, F, R, rupee } from '../theme';
 import { Badge, Btn, Card, Chip, Divider, Empty, Eyebrow, Footer, H2, H3, KV, Logo, MaroonCard, Ornament, P, Row, Screen, Small, bags, fmtDate } from '../ui';
-import { ART, Order, PAY_LABEL, STAFF, orderKg, orderTotal, productById } from '../data';
-import { useStore, cashInHand } from '../store';
+import { ART, Order, PAY_LABEL, orderKg, orderTotal, productById } from '../data';
+import { useStore, cashInHand, findStaff, deliveryStaff } from '../store';
 
 const ND = Platform.OS !== 'web';
 const area = (addr: string) => { const p = addr.split(','); return (p.length > 1 ? p[p.length - 2] : p[0]).trim(); };
@@ -54,7 +54,7 @@ function PayPill({ o, big }: { o: Order; big?: boolean }) {
 /* ---------- Today ---------- */
 export function DeliveryToday({ navigation }: any) {
   const { me, orders, cash } = useStore();
-  const agent = STAFF.find(a => a.id === me)!;
+  const agent = findStaff(me)!;
   const run = useMyRun();
   const [tab, setTab] = useState<Stage>('pickup');
   const counts = { pickup: 0, way: 0, done: 0 } as Record<Stage, number>;
@@ -583,7 +583,7 @@ export function DeliveryCash() {
 /* ---------- Profile ---------- */
 export function DeliveryProfile({ navigation }: any) {
   const { me, orders, logout, customers } = useStore();
-  const a = STAFF.find(x => x.id === me)!;
+  const a = findStaff(me)!;
   const done = orders.filter(o => o.deliveryId === me && isDone(o)).sort((x, y) => (y.proof?.at ?? y.placedAt).localeCompare(x.proof?.at ?? x.placedAt));
   const kg = done.reduce((s, o) => s + orderKg(o), 0);
   return (

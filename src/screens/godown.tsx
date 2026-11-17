@@ -4,8 +4,8 @@ import { View, Text, Pressable, Image, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { C, F, R, rupee } from '../theme';
 import { Badge, Btn, Card, Chip, Divider, Empty, Eyebrow, Footer, H2, H3, KV, MaroonCard, Row, Screen, Small, bags, fmtDate } from '../ui';
-import { Order, PAY_LABEL, PRODUCTS, STAFF, orderKg, orderTotal, productById } from '../data';
-import { Stage, stageOf, useStore } from '../store';
+import { Order, PAY_LABEL, PRODUCTS, orderKg, orderTotal, productById } from '../data';
+import { Stage, stageOf, useStore, findStaff, deliveryStaff } from '../store';
 import { Sheet } from './delivery';
 
 type GTab = 'New' | 'Processing' | 'Packed' | 'Sent';
@@ -15,7 +15,6 @@ const gTab = (o: Order): GTab | null => {
   return st === 'New' || st === 'Processing' || st === 'Packed' ? st : st === 'On the way' ? 'Sent' : null;
 };
 
-export const DELIVERY_STAFF = STAFF.filter(s => s.role === 'delivery');
 
 /* Assign sheet, shared with admin */
 export function AssignSheet({ open, onClose, order, onDone }: { open: boolean; onClose: () => void; order?: Order; onDone?: () => void }) {
@@ -27,7 +26,7 @@ export function AssignSheet({ open, onClose, order, onDone }: { open: boolean; o
     <Sheet open={open} onClose={onClose}>
       <H3>{order.deliveryId ? 'Change delivery person' : 'Assign delivery'}</H3>
       <Small style={{ marginTop: 4, marginBottom: 14 }}>{order.orderNo} · {bags(nBags(order))} · {orderKg(order)} kg</Small>
-      {DELIVERY_STAFF.map(d => {
+      {deliveryStaff().map(d => {
         const on = pick === d.id;
         return (
           <Pressable key={d.id} onPress={() => setPick(d.id)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: R.md, borderWidth: 1, borderColor: on ? C.maroon : C.line, backgroundColor: on ? C.maroon : C.card, marginBottom: 10 }}>
@@ -42,7 +41,7 @@ export function AssignSheet({ open, onClose, order, onDone }: { open: boolean; o
           </Pressable>
         );
       })}
-      <Btn title={pick && pick !== order.deliveryId ? `Send with ${DELIVERY_STAFF.find(d => d.id === pick)?.name}` : 'Pick a delivery person'} icon="send" full
+      <Btn title={pick && pick !== order.deliveryId ? `Send with ${findStaff(pick)?.name}` : 'Pick a delivery person'} icon="send" full
         disabled={!pick || pick === order.deliveryId} style={{ marginTop: 8 }}
         onPress={() => { assignDelivery(order.id, pick!); onClose(); onDone?.(); }} />
     </Sheet>
@@ -52,7 +51,7 @@ export function AssignSheet({ open, onClose, order, onDone }: { open: boolean; o
 /* ---------- Queue ---------- */
 export function GodownQueue({ navigation }: any) {
   const { orders, customers, me, startProcessing, markPacked } = useStore();
-  const staff = STAFF.find(s => s.id === me);
+  const staff = findStaff(me);
   const [tab, setTab] = useState<GTab>('New');
   const [assign, setAssign] = useState<Order | undefined>();
   const groups = useMemo(() => {
@@ -95,7 +94,7 @@ export function GodownQueue({ navigation }: any) {
       ) : list.map(o => {
         const c = customers.find(x => x.id === o.customerId)!;
         const a = action(o);
-        const d = STAFF.find(x => x.id === o.deliveryId);
+        const d = findStaff(o.deliveryId);
         return (
           <Card key={o.id} style={{ marginBottom: 12 }} onPress={() => navigation.navigate('GodownOrder', { id: o.id })}>
             <Row style={{ justifyContent: 'space-between' }}>
@@ -136,7 +135,7 @@ export function GodownOrder({ navigation, route }: any) {
   if (!o || !c) return <Screen><Empty icon="cube-outline" title="Order not found" /></Screen>;
   const t = gTab(o);
   const allTicked = o.lines.every((_, i) => ticked[i]);
-  const d = STAFF.find(x => x.id === o.deliveryId);
+  const d = findStaff(o.deliveryId);
   const footer = t === 'New' ? <Btn title="Start processing" icon="play" full onPress={() => startProcessing(o.id)} />
     : t === 'Processing' ? <>
         {!allTicked ? <Small style={{ textAlign: 'center', marginBottom: 8 }}>Tick every line once the bags are ready</Small> : null}
@@ -244,7 +243,7 @@ export function GodownStock() {
 /* ---------- Profile ---------- */
 export function GodownProfile() {
   const { me, logout, orders } = useStore();
-  const s = STAFF.find(x => x.id === me);
+  const s = findStaff(me);
   const packed = orders.filter(o => o.timeline.some(t => t.status === 'Packed')).length;
   return (
     <Screen>
@@ -261,7 +260,7 @@ export function GodownProfile() {
       </MaroonCard>
       <Card style={{ marginTop: 14 }}>
         <KV k="Orders packed" v={String(packed)} />
-        <KV k="Delivery staff" v={DELIVERY_STAFF.map(d => d.name).join(', ')} />
+        <KV k="Delivery staff" v={deliveryStaff().map(d => d.name).join(', ')} />
       </Card>
       <Btn title="Log out" icon="log-out-outline" variant="outline" full style={{ marginTop: 20 }} onPress={logout} />
       <Small style={{ textAlign: 'center', marginTop: 14 }}>Shambhavi · version 1.0.0</Small>

@@ -2,7 +2,7 @@
 import { create } from 'zustand';
 import {
   CUSTOMERS, Customer, AGENTS, Agent, digits10, Order, OrderStatus, PackSize, PaymentMethod, SEED_CASH, SEED_LEDGER,
-  SEED_ORDERS, SEED_PAYMENTS, CashSubmission, LedgerEntry, Payment, productById, priceOf, orderTotal, DeliveryProof, STAFF,
+  SEED_ORDERS, SEED_PAYMENTS, CashSubmission, LedgerEntry, Payment, productById, priceOf, orderTotal, DeliveryProof, STAFF, Staff,
 } from './data';
 
 export type Role = 'customer' | 'agent' | 'godown' | 'delivery' | 'admin';
@@ -18,6 +18,7 @@ type State = {
   ledger: LedgerEntry[];
   customers: Customer[];
   agents: Agent[];
+  staff: Staff[];
   cash: CashSubmission[];
   toast: { id: number; productId: string; kg: PackSize; qty: number } | null;
   hideToast: () => void;
@@ -49,6 +50,10 @@ type State = {
   startProcessing: (id: string) => void;
   markPacked: (id: string) => void;
   assignDelivery: (id: string, deliveryId: string) => void;
+  // Money + staff
+  recordPayment: (customerId: string, amount: number, mode: string, ref?: string) => void;
+  verifyCash: (submissionId: string, counted: number) => void;
+  saveStaff: (st: Omit<Staff, 'id'> & { id?: string }) => Staff;
 };
 export type NewCustomer = Pick<Customer, 'name' | 'owner' | 'phone' | 'address' | 'area' | 'gstin' | 'notes'>;
 
@@ -66,6 +71,7 @@ export const useStore = create<State>((set, get) => ({
   ledger: SEED_LEDGER,
   customers: CUSTOMERS,
   agents: AGENTS,
+  staff: STAFF.map(s => ({ ...s, active: true })),
   cash: SEED_CASH,
   toast: null,
   hideToast: () => set({ toast: null }),
@@ -74,7 +80,8 @@ export const useStore = create<State>((set, get) => ({
     set(s => ({
       role, phone,
       me: id ?? (role === 'customer' ? s.customers.find(c => digits10(c.phone) === digits10(phone))?.id ?? 'c1'
-        : role === 'delivery' ? 'a1' : role === 'godown' ? 's1' : 'ad'),
+        : s.staff.find(x => x.role === role && x.active !== false && digits10(x.phone) === digits10(phone))?.id
+          ?? (role === 'delivery' ? 'a1' : role === 'godown' ? 's1' : 'ad')),
     })),
   logout: () => set({ role: null, cart: [] }),
 
@@ -139,7 +146,7 @@ export const useStore = create<State>((set, get) => ({
     set(s => ({ orders: s.orders.map(o => (o.id === orderId ? { ...o, pickedUpAt: now() } : o)) })),
 
   startDelivery: orderId => {
-    const a = STAFF.find(x => x.id === get().me);
+    const a = get().staff.find(x => x.id === get().me);
     get().advance(orderId, 'Out for Delivery', { pickedUpAt: get().orders.find(o => o.id === orderId)?.pickedUpAt ?? now() }, a ? `${a.name} · ${a.vehicle}` : undefined);
   },
 
@@ -200,11 +207,49 @@ export const useStore = create<State>((set, get) => ({
   startProcessing: id => get().advance(id, 'Processing', {}, `${staffName(get().me)}, godown`),
   markPacked: id => get().advance(id, 'Packed', {}, 'Packed and invoiced'),
   assignDelivery: (id, deliveryId) => {
-    const d = STAFF.find(x => x.id === deliveryId)!;
+    const d = get().staff.find(x => x.id === deliveryId)!;
     const o = get().orders.find(x => x.id === id)!;
     if (o.status === 'Assigned for Delivery') {
       set(s => ({ orders: s.orders.map(x => (x.id === id ? { ...x, deliveryId, pickedUpAt: undefined, timeline: [...x.timeline, { status: 'Assigned for Delivery' as OrderStatus, at: now(), note: `Reassigned to ${d.name} · ${d.vehicle}` }] } : x)) }));
     } else get().advance(id, 'Assigned for Delivery', { deliveryId }, `${d.name} · ${d.vehicle}`);
+  },
+
+  recordPayment: (customerId, amount, mode, ref) => {
+    const s = get();
+    const c = s.customers.find(x => x.id === customerId)!;
+    const balance = Math.max(0, c.outstanding - amount);
+    const at = now();
+    const pay: Payment = { id: 'p' + Date.now(), payNo: 'PAY-' + (3400 + s.payments.length), customerId, amount, method: 'repayment', mode, status: 'Received', at, ref };
+    set({
+      payments: [pay, ...s.payments],
+      customers: s.customers.map(x => (x.id === customerId ? { ...x, outstanding: balance } : x)),
+      ledger: [{ id: 'l' + Date.now(), customerId, type: 'Repayment', ref: pay.payNo, amount: -amount, balance, at }, ...s.ledger],
+    });
+  },
+
+  verifyCash: (submissionId, counted) =>
+    set(s => {
+      const sub = s.cash.find(c => c.id === submissionId)!;
+      const ok = counted === sub.declared;
+      return {
+        cash: s.cash.map(c => (c.id === submissionId ? { ...c, verified: counted, status: ok ? 'Verified' : 'Mismatch' } : c)),
+        orders: s.orders.map(o => (sub.orders.includes(o.orderNo) && o.status === 'Delivered'
+          ? { ...o, status: 'Completed', payStatus: 'Verified', timeline: [...o.timeline, { status: 'Completed' as OrderStatus, at: now(), note: ok ? 'Cash checked by admin' : 'Cash checked by admin · difference noted' }] } : o)),
+        payments: s.payments.map(p => (p.orderNo && sub.orders.includes(p.orderNo) && p.method === 'cod' ? { ...p, status: 'Verified' } : p)),
+      };
+    }),
+
+  saveStaff: st => {
+    const s = get();
+    if (st.id) {
+      const upd = { ...s.staff.find(x => x.id === st.id)!, ...st } as Staff;
+      set({ staff: s.staff.map(x => (x.id === st.id ? upd : x)) });
+      return upd;
+    }
+    const pre = st.role === 'delivery' ? 'a' : st.role === 'godown' ? 's' : 'ad';
+    const created: Staff = { ...st, id: pre + Date.now().toString(36) } as Staff;
+    set({ staff: [...s.staff, created] });
+    return created;
   },
 
   saveAgent: a => {
@@ -238,7 +283,9 @@ export const findCustomerByPhone = (phone: string) => useStore.getState().custom
 export const findAgent = (id: string) => useStore.getState().agents.find(a => a.id.toUpperCase() === id.trim().toUpperCase());
 export const maskPhone = (p: string) => { const d = digits10(p); return `+91 ••••• ${d.slice(5)}`; };
 
-const staffName = (id: string) => STAFF.find(x => x.id === id)?.name ?? 'Admin';
+const staffName = (id: string) => useStore.getState().staff.find(x => x.id === id)?.name ?? 'Admin';
+export const findStaff = (id?: string) => (id ? useStore.getState().staff.find(x => x.id === id) : undefined);
+export const deliveryStaff = (all = false) => useStore.getState().staff.filter(s => s.role === 'delivery' && (all || s.active !== false));
 
 // Credit orders add to the customer's outstanding once accepted (within limit, or approved by admin).
 function charge(orderId: string) {

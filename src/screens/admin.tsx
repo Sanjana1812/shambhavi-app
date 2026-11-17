@@ -4,8 +4,8 @@ import { View, Text, Pressable, ScrollView, TextInput, Platform } from 'react-na
 import { Ionicons } from '@expo/vector-icons';
 import { C, F, R, rupee } from '../theme';
 import { APPROVAL_TONE, bags, Badge, Btn, Card, Chip, Empty, Eyebrow, Field, Footer, H2, H3, KV, MaroonCard, Row, Screen, Small, fmtDate } from '../ui';
-import { Approval, Customer, Order, PAY_LABEL, STAFF, digits10, orderKg, orderTotal, productById } from '../data';
-import { Stage, stageOf, useStore } from '../store';
+import { Approval, Customer, Order, PAY_LABEL, digits10, orderKg, orderTotal, productById } from '../data';
+import { Stage, stageOf, useStore, findStaff, deliveryStaff } from '../store';
 import { CustomerInfo } from './agent';
 import { Sheet } from './delivery';
 import { AssignSheet } from './godown';
@@ -16,7 +16,7 @@ const noOutline = Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : nu
 
 /* ---------- Dashboard ---------- */
 export function AdminDashboard({ navigation }: any) {
-  const { customers, agents, orders } = useStore();
+  const { customers, agents, orders, cash } = useStore();
   const weekAgo = Date.now() - 7 * 864e5;
   const live = orders.filter(o => !['Cancelled', 'Rejected'].includes(o.status));
   const week = live.filter(o => new Date(o.placedAt).getTime() >= weekAgo);
@@ -28,6 +28,7 @@ export function AdminDashboard({ navigation }: any) {
     { icon: 'alert-circle-outline', label: 'Orders over credit limit', n: cnt('Approval'), go: () => navigation.navigate('Orders', { stage: 'Approval' }) },
     { icon: 'person-add-outline', label: 'Customers waiting for approval', n: customers.filter(c => c.approval === 'Pending').length, go: () => navigation.navigate('Customers', { status: 'Pending', agent: 'All' }) },
     { icon: 'bicycle-outline', label: 'Packed, no delivery person yet', n: cnt('Packed'), go: () => navigation.navigate('Orders', { stage: 'Packed' }) },
+    { icon: 'cash-outline', label: 'Cash from delivery to count', n: cash.filter(c => c.status === 'Submitted').length, go: () => navigation.navigate('AdminCash') },
   ];
   const n = (k: Approval) => customers.filter(c => c.approval === k).length;
   const pending = customers.filter(c => c.approval === 'Pending').sort((a, b) => b.joined.localeCompare(a.joined));
@@ -51,7 +52,7 @@ export function AdminDashboard({ navigation }: any) {
         <Text style={{ fontFamily: F.body, fontSize: 13, color: C.onDarkMute }}>{week.length} orders · {kg.toLocaleString('en-IN')} kg</Text>
         <Row gap={0} style={{ marginTop: 16, borderTopWidth: 1, borderColor: 'rgba(232,201,122,.2)', paddingTop: 14 }}>
           {[['In godown', cnt('New') + cnt('Processing') + cnt('Packed')], ['On the way', cnt('On the way')], ['Dues', rupee(dues)]].map(([k, v], i) => (
-            <Pressable key={k as string} onPress={() => (i === 1 ? navigation.navigate('Orders', { stage: 'On the way' }) : i === 0 ? navigation.navigate('Orders', { stage: 'New' }) : undefined)} style={{ flex: 1, paddingLeft: i ? 12 : 0, borderLeftWidth: i ? 1 : 0, borderColor: 'rgba(232,201,122,.2)' }}>
+            <Pressable key={k as string} onPress={() => (i === 1 ? navigation.navigate('Orders', { stage: 'On the way' }) : i === 0 ? navigation.navigate('Orders', { stage: 'New' }) : navigation.navigate('AdminPayments'))} style={{ flex: 1, paddingLeft: i ? 12 : 0, borderLeftWidth: i ? 1 : 0, borderColor: 'rgba(232,201,122,.2)' }}>
               <Text style={{ fontFamily: F.price, fontSize: 16, color: C.onDark }} numberOfLines={1} adjustsFontSizeToFit>{v}</Text>
               <Text style={{ fontFamily: F.label, fontSize: 10, letterSpacing: 1.2, color: C.goldSoft, marginTop: 2 }}>{(k as string).toUpperCase()}</Text>
             </Pressable>
@@ -515,9 +516,16 @@ export function AgentForm({ navigation, route }: any) {
 }
 
 /* ---------- More ---------- */
-export function AdminMore() {
-  const logout = useStore(s => s.logout);
-  const soon: [keyof typeof Ionicons.glyphMap, string][] = [['receipt-outline', 'Orders & approvals'], ['wallet-outline', 'Payments & credit'], ['cash-outline', 'Cash from delivery'], ['bar-chart-outline', 'Reports']];
+export function AdminMore({ navigation }: any) {
+  const { logout, customers, cash, staff } = useStore();
+  const dues = customers.reduce((s, c) => s + c.outstanding, 0);
+  const toCount = cash.filter(c => c.status === 'Submitted').length;
+  const items: { icon: keyof typeof Ionicons.glyphMap; label: string; sub: string; to: string; n?: number }[] = [
+    { icon: 'wallet-outline', label: 'Payments and dues', sub: `${rupee(dues)} due · record payments`, to: 'AdminPayments' },
+    { icon: 'cash-outline', label: 'Cash from delivery', sub: toCount ? `${toCount} hand-over${toCount > 1 ? 's' : ''} to count` : 'All counted', to: 'AdminCash', n: toCount },
+    { icon: 'bar-chart-outline', label: 'Reports', sub: 'Sales by rice, agent and area', to: 'AdminReports' },
+    { icon: 'people-outline', label: 'Staff', sub: `${staff.filter(s => s.role === 'delivery').length} delivery · ${staff.filter(s => s.role === 'godown').length} godown`, to: 'AdminStaff' },
+  ];
   return (
     <Screen>
       <MaroonCard style={{ padding: 20 }}>
@@ -531,17 +539,29 @@ export function AdminMore() {
           </View>
         </Row>
       </MaroonCard>
-      <H3 style={{ marginTop: 22, marginBottom: 10 }}>Coming next</H3>
-      <Card style={{ paddingVertical: 4 }}>
-        {soon.map(([i, l], k) => (
-          <Row key={l} gap={12} style={{ paddingVertical: 13, borderTopWidth: k ? 1 : 0, borderColor: C.line }}>
-            <Ionicons name={i} size={19} color={C.gold} />
-            <Text style={{ flex: 1, fontFamily: F.bodyMed, fontSize: 14, color: C.mute }}>{l}</Text>
-            <Text style={{ fontFamily: F.label, fontSize: 10, letterSpacing: 1.2, color: C.gold }}>SOON</Text>
-          </Row>
+      <Card style={{ marginTop: 14, paddingVertical: 4 }}>
+        {items.map((it, k) => (
+          <Pressable key={it.label} onPress={() => navigation.navigate(it.to)} style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}>
+            <Row gap={14} style={{ paddingVertical: 14, borderTopWidth: k ? 1 : 0, borderColor: C.line }}>
+              <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: C.bg2, alignItems: 'center', justifyContent: 'center' }}>
+                <Ionicons name={it.icon} size={20} color={C.maroon} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontFamily: F.bodySemi, fontSize: 15, color: C.ink }}>{it.label}</Text>
+                <Small>{it.sub}</Small>
+              </View>
+              {it.n ? (
+                <View style={{ minWidth: 24, height: 24, borderRadius: 12, paddingHorizontal: 7, backgroundColor: C.gold, alignItems: 'center', justifyContent: 'center' }}>
+                  <Text style={{ fontFamily: F.bodySemi, fontSize: 12.5, color: C.maroon }}>{it.n}</Text>
+                </View>
+              ) : null}
+              <Ionicons name="chevron-forward" size={18} color={C.mute} />
+            </Row>
+          </Pressable>
         ))}
       </Card>
       <Btn title="Log out" icon="log-out-outline" variant="outline" full style={{ marginTop: 20 }} onPress={logout} />
+      <Small style={{ textAlign: 'center', marginTop: 14 }}>Shambhavi · version 1.0.0</Small>
     </Screen>
   );
 }
@@ -552,7 +572,7 @@ const OT_OF = (o: Order): OT => { const s = stageOf(o); return s === 'Approval' 
 const STAGE_TO_OT: Record<string, OT> = { Approval: 'approve', New: 'godown', Processing: 'godown', Packed: 'godown', 'On the way': 'way', Delivered: 'done', Closed: 'done' };
 
 export function orderSays(o: Order): { text: string; icon: keyof typeof Ionicons.glyphMap; strong?: boolean } {
-  const d = STAFF.find(x => x.id === o.deliveryId);
+  const d = findStaff(o.deliveryId);
   switch (o.status) {
     case 'Pending Approval': return { text: 'Waiting for your approval · over credit limit', icon: 'alert-circle', strong: true };
     case 'Order Placed': case 'Approved': return { text: 'New at the godown', icon: 'time-outline' };
@@ -649,7 +669,7 @@ export function AdminOrder({ navigation, route }: any) {
   if (!o || !c) return <Screen><Empty icon="receipt-outline" title="Order not found" /></Screen>;
   const st = stageOf(o);
   const total = orderTotal(o);
-  const d = STAFF.find(x => x.id === o.deliveryId);
+  const d = findStaff(o.deliveryId);
   const agent = agents.find(a => a.id === c.agentId);
   const canCancel = ['Approval', 'New', 'Processing', 'Packed'].includes(st) || o.status === 'Assigned for Delivery';
   const available = c.creditLimit - c.outstanding;

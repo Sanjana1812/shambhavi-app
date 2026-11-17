@@ -184,7 +184,7 @@ export const CUSTOMERS: Customer[] = [
   { id: 'c8', code: 'CUST-000130', name: 'Royal Mess', owner: 'Ashok V', phone: '+91 90190 33445', address: 'Bogadi Road, Mysuru – 570026', creditLimit: 0, outstanding: 0, status: 'Active', joined: '2026-11-12', area: 'Hunsur Road', agentId: 'AG3', approval: 'Rejected', rejectReason: 'Address could not be verified', reviewedAt: '2026-11-13T11:00:00+05:30' },
 ];
 
-export type Staff = { id: string; name: string; phone: string; role: 'godown' | 'delivery' | 'admin'; vehicle?: string };
+export type Staff = { id: string; name: string; phone: string; role: 'godown' | 'delivery' | 'admin'; vehicle?: string; active?: boolean };
 export const STAFF: Staff[] = [
   { id: 's1', name: 'Manjunath', phone: '+91 98450 11111', role: 'godown' },
   { id: 'a1', name: 'Ravi', phone: '+91 98450 22222', role: 'delivery', vehicle: 'KA-09-AB-1234' },
