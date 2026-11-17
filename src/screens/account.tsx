@@ -1,24 +1,28 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, Image, Animated, Easing, Platform } from 'react-native';
+import { View, Text, Pressable, Image, Animated, Easing, Platform, Linking } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PaymentPurpose, startPayment } from '../payments';
 import { Ionicons } from '@expo/vector-icons';
 import { C, F, R, rupee } from '../theme';
 import { Badge, Btn, Card, Chip, Divider, Empty, Eyebrow, Field, Footer, H1, H2, H3, KV, MaroonCard, Ornament, P, Row, Screen, Small, fmtDate } from '../ui';
-import { ART, PAY_LABEL } from '../data';
+import { ART, PAY_LABEL, digits10 } from '../data';
 import { useStore } from '../store';
 
 export function Account({ navigation }: any) {
-  const { customers, me, logout, orders } = useStore();
+  const { customers, me, logout, orders, agents } = useStore();
   const c = customers.find(x => x.id === me)!;
+  const agent = agents.find(a => a.id === c.agentId);
+  const agentOk = !!agent?.active;
+  const MILL = '+919845000000';
+  const call = (p: string) => Linking.openURL(`tel:${p.replace(/\s/g, '')}`);
   const used = c.creditLimit ? c.outstanding / c.creditLimit : 0;
-  const items: { icon: keyof typeof Ionicons.glyphMap; label: string; sub: string; to?: string }[] = [
+  const items: { icon: keyof typeof Ionicons.glyphMap; label: string; sub: string; to?: string; tel?: string }[] = [
     { icon: 'wallet-outline', label: 'Dues & credit', sub: `${rupee(c.outstanding)} outstanding`, to: 'Dues' },
     { icon: 'swap-vertical-outline', label: 'Payment history', sub: 'All payments and repayments', to: 'Payments' },
     { icon: 'document-text-outline', label: 'Invoices', sub: `${orders.filter(o => o.customerId === me && o.invoiceNo).length} invoices`, to: 'Invoices' },
     { icon: 'location-outline', label: 'Delivery addresses', sub: '1 saved address' },
     { icon: 'notifications-outline', label: 'Notifications', sub: 'Order and payment alerts', to: 'Notifications' },
-    { icon: 'help-buoy-outline', label: 'Help & support', sub: 'Call or WhatsApp the mill' },
+    { icon: 'help-buoy-outline', label: 'Help & support', sub: agentOk ? `Call your agent, ${agent!.name.split(' ')[0]} (${agent!.id}), or the mill` : 'Call or WhatsApp the mill', tel: agentOk ? agent!.phone : MILL },
   ];
   return (
     <Screen>
@@ -38,6 +42,35 @@ export function Account({ navigation }: any) {
           <Text style={{ fontFamily: F.bodySemi, fontSize: 14, color: C.onDark }}>{c.code}</Text>
         </Row>
       </MaroonCard>
+
+      {agent ? (
+        <Card style={{ marginTop: 14 }}>
+          <Text style={{ fontFamily: F.label, fontSize: 11, color: C.gold, letterSpacing: 2 }}>YOUR AGENT</Text>
+          <Row gap={12} style={{ marginTop: 12 }}>
+            <View style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: agentOk ? C.gold : C.bg2, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ fontFamily: F.head, fontSize: 20, color: C.maroon }}>{agent.name[0]}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontFamily: F.bodySemi, fontSize: 15, color: C.ink }}>{agent.name}</Text>
+              <Small>{agent.id} · {agent.area}</Small>
+            </View>
+          </Row>
+          {agentOk ? (
+            <>
+              <Row gap={10} style={{ marginTop: 14 }}>
+                <Btn title="Call" icon="call" variant="outline" small style={{ flex: 1 }} onPress={() => call(agent.phone)} />
+                <Btn title="WhatsApp" icon="logo-whatsapp" small style={{ flex: 1 }} onPress={() => Linking.openURL(`https://wa.me/91${digits10(agent.phone)}`)} />
+              </Row>
+              <Small style={{ marginTop: 10 }}>Added you on {new Date(c.joined).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })}</Small>
+            </>
+          ) : (
+            <Row gap={8} style={{ marginTop: 12, padding: 10, borderRadius: R.sm, backgroundColor: C.goldSoft }}>
+              <Ionicons name="information-circle" size={16} color={C.maroon} />
+              <Text style={{ flex: 1, fontFamily: F.body, fontSize: 12.5, color: C.maroon }}>Your agent is no longer active. Please call the mill.</Text>
+            </Row>
+          )}
+        </Card>
+      ) : null}
 
       <Card style={{ marginTop: 14 }} onPress={() => navigation.navigate('Dues')}>
         <Row style={{ justifyContent: 'space-between' }}>
@@ -59,7 +92,7 @@ export function Account({ navigation }: any) {
 
       <Card style={{ marginTop: 14, paddingVertical: 4 }}>
         {items.map((it, k) => (
-          <Pressable key={it.label} onPress={() => it.to && navigation.navigate(it.to)}>
+          <Pressable key={it.label} onPress={() => (it.to ? navigation.navigate(it.to) : it.tel ? call(it.tel) : undefined)}>
             <Row gap={14} style={{ paddingVertical: 13, borderBottomWidth: k < items.length - 1 ? 1 : 0, borderColor: C.line }}>
               <Ionicons name={it.icon} size={21} color={C.gold} />
               <View style={{ flex: 1 }}>

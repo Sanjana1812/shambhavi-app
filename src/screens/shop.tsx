@@ -126,6 +126,7 @@ export function Home({ navigation }: any) {
           <View style={{ backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: R.md, paddingHorizontal: 14, paddingVertical: 10, alignItems: 'flex-end', gap: 4 }}>
             <Text style={{ fontFamily: F.label, fontSize: 10, lineHeight: 12, color: C.gold, letterSpacing: 1.6 }}>CUSTOMER ID</Text>
             <Text style={{ fontFamily: F.bodySemi, fontSize: 14, lineHeight: 18, color: C.maroon }}>{cust.code}</Text>
+            {cust.agentId ? <Text style={{ fontFamily: F.labelMed, fontSize: 11, lineHeight: 13, color: C.mute, letterSpacing: 0.6 }}>via {cust.agentId}</Text> : null}
           </View>
         </Row>
         <Banner onOpen={open} />
