@@ -24,7 +24,8 @@ import { ProductDetail } from './src/screens/product';
 import { Orders, OrderDetail, Invoice } from './src/screens/orders';
 import { RoleHeader, DeliveryToday, DeliveryDetail, DeliveryConfirm, DeliveryDone, DeliveryCash, DeliveryProfile } from './src/screens/delivery';
 import { AgentHome, AgentCustomers, AgentCustomer, AddCustomer, CustomerAdded, AgentProfile } from './src/screens/agent';
-import { AdminDashboard, AdminCustomers, AdminCustomer, AdminAgents, AgentForm, AdminMore } from './src/screens/admin';
+import { AdminDashboard, AdminCustomers, AdminCustomer, AdminAgents, AgentForm, AdminMore, AdminOrders, AdminOrder } from './src/screens/admin';
+import { GodownQueue, GodownOrder, GodownStock, GodownProfile } from './src/screens/godown';
 import { Account, Dues, Payments, Invoices, Notifications, PayDues, Gateway } from './src/screens/account';
 
 const Stack = createNativeStackNavigator();
@@ -55,6 +56,9 @@ const TAB_ICONS: Record<string, [keyof typeof Ionicons.glyphMap, keyof typeof Io
   Dashboard: ['grid', 'grid-outline'],
   Agents: ['id-card', 'id-card-outline'],
   More: ['menu', 'menu-outline'],
+  Queue: ['layers', 'layers-outline'],
+  Stock: ['cube', 'cube-outline'],
+  GProfile: ['person', 'person-outline'],
 };
 
 function CustomerTabs() {
@@ -108,9 +112,20 @@ function AdminTabs() {
   return (
     <Tab.Navigator screenOptions={({ route }) => ({ header: () => <RoleHeader tag="ADMIN" icon="shield-checkmark" />, ...tabBar(route) })}>
       <Tab.Screen name="Dashboard" component={AdminDashboard} />
+      <Tab.Screen name="Orders" component={AdminOrders} />
       <Tab.Screen name="Customers" component={AdminCustomers} />
       <Tab.Screen name="Agents" component={AdminAgents} />
       <Tab.Screen name="More" component={AdminMore} />
+    </Tab.Navigator>
+  );
+}
+
+function GodownTabs() {
+  return (
+    <Tab.Navigator screenOptions={({ route }) => ({ header: () => <RoleHeader tag="GODOWN" icon="cube" />, ...tabBar(route) })}>
+      <Tab.Screen name="Queue" component={GodownQueue} />
+      <Tab.Screen name="Stock" component={GodownStock} options={{ title: 'Going out' }} />
+      <Tab.Screen name="GProfile" component={GodownProfile} options={{ title: 'Profile' }} />
     </Tab.Navigator>
   );
 }
@@ -165,8 +180,16 @@ function Root() {
     return (
       <Stack.Navigator screenOptions={stackHeader}>
         <Stack.Screen name="AdminTabs" component={AdminTabs} options={{ headerShown: false }} />
-        <Stack.Screen name="AdminCustomer" component={AdminCustomer} options={{ title: 'Review customer' }} />
+        <Stack.Screen name="AdminCustomer" component={AdminCustomer} options={{ title: 'Customer' }} />
+        <Stack.Screen name="AdminOrder" component={AdminOrder} options={{ title: 'Order' }} />
         <Stack.Screen name="AgentForm" component={AgentForm} options={{ title: 'Agent' }} />
+      </Stack.Navigator>
+    );
+  if (role === 'godown')
+    return (
+      <Stack.Navigator screenOptions={stackHeader}>
+        <Stack.Screen name="GodownTabs" component={GodownTabs} options={{ headerShown: false }} />
+        <Stack.Screen name="GodownOrder" component={GodownOrder} options={{ title: 'Order' }} />
       </Stack.Navigator>
     );
   const titles: Record<string, string> = { godown: 'Godown in-charge' };

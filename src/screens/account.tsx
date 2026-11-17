@@ -80,14 +80,14 @@ export function Account({ navigation }: any) {
         <Row style={{ justifyContent: 'space-between', marginTop: 10, alignItems: 'flex-end' }}>
           <View>
             <Small>Available</Small>
-            <Text style={{ fontFamily: F.price, fontSize: 21.1, color: C.ink }}>{rupee(c.creditLimit - c.outstanding)}</Text>
+            <Text style={{ fontFamily: F.price, fontSize: 21.1, color: C.ink }}>{rupee(Math.max(0, c.creditLimit - c.outstanding))}</Text>
           </View>
           <Small>Limit {rupee(c.creditLimit)}</Small>
         </Row>
         <View style={{ height: 8, borderRadius: 4, backgroundColor: C.bg2, marginTop: 10, overflow: 'hidden' }}>
           <View style={{ width: `${Math.min(100, used * 100)}%`, height: '100%', backgroundColor: used > 0.8 ? C.red : C.gold }} />
         </View>
-        <Small style={{ marginTop: 6 }}>{rupee(c.outstanding)} used</Small>
+        <Small style={{ marginTop: 6 }}>{rupee(c.outstanding)} used{c.outstanding > c.creditLimit ? ` · ${rupee(c.outstanding - c.creditLimit)} over the limit` : ''}</Small>
       </Card>
 
       <Card style={{ marginTop: 14, paddingVertical: 4 }}>
@@ -124,7 +124,7 @@ export function Dues({ navigation }: any) {
       <MaroonCard style={{ padding: 22, alignItems: 'center' }}>
         <Text style={{ fontFamily: F.label, fontSize: 11, color: C.goldSoft, letterSpacing: 2 }}>OUTSTANDING DUES</Text>
         <Text style={{ fontFamily: F.price, fontSize: 33.4, color: C.onDark, marginTop: 4 }}>{rupee(c.outstanding)}</Text>
-        <Text style={{ fontFamily: F.body, fontSize: 12.5, color: C.onDarkMute }}>Credit limit {rupee(c.creditLimit)} · Available {rupee(c.creditLimit - c.outstanding)}</Text>
+        <Text style={{ fontFamily: F.body, fontSize: 12.5, color: C.onDarkMute }}>Credit limit {rupee(c.creditLimit)} · Available {rupee(Math.max(0, c.creditLimit - c.outstanding))}</Text>
         <Row gap={10} style={{ marginTop: 16 }}>
           <Btn small variant="gold" title="Pay dues" icon="card-outline" disabled={!c.outstanding} onPress={() => navigation.navigate('PayDues')} />
           <Pressable onPress={() => setSheet(sheet === 'limit' ? 'none' : 'limit')} style={{ height: 38, paddingHorizontal: 16, borderRadius: R.pill, borderWidth: 1, borderColor: C.goldSoft, justifyContent: 'center' }}>

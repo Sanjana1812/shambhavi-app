@@ -40,11 +40,20 @@ type State = {
   approveCustomer: (id: string, creditLimit: number) => void;
   rejectCustomer: (id: string, reason: string) => void;
   saveAgent: (a: Omit<Agent, 'id' | 'joined'> & { id?: string }) => Agent;
+  setCreditLimit: (id: string, limit: number) => void;
+  setCustomerStatus: (id: string, status: Customer['status']) => void;
+  // Order chain: admin + godown
+  approveOrder: (id: string) => void;
+  rejectOrder: (id: string, reason: string) => void;
+  adminCancel: (id: string, reason: string) => void;
+  startProcessing: (id: string) => void;
+  markPacked: (id: string) => void;
+  assignDelivery: (id: string, deliveryId: string) => void;
 };
 export type NewCustomer = Pick<Customer, 'name' | 'owner' | 'phone' | 'address' | 'area' | 'gstin' | 'notes'>;
 
-let seq = 1052;
-let inv = 214;
+let seq = 1060;
+let inv = 220;
 const now = () => new Date().toISOString();
 
 export const useStore = create<State>((set, get) => ({
@@ -102,6 +111,7 @@ export const useStore = create<State>((set, get) => ({
       ],
     };
     set({ orders: [order, ...s.orders], cart: [] });
+    if (method === 'credit' && !overLimit) charge(order.id);
     return order;
   },
 
@@ -115,13 +125,15 @@ export const useStore = create<State>((set, get) => ({
       }),
     })),
 
-  cancelOrder: orderId =>
+  cancelOrder: orderId => {
+    uncharge(orderId);
     set(s => ({
       orders: s.orders.map(o =>
         o.id === orderId
           ? { ...o, status: 'Cancelled', payStatus: o.payStatus === 'Paid' ? 'Refunded' : o.payStatus, timeline: [...o.timeline, { status: 'Cancelled', at: now(), note: 'Cancelled by customer' }] }
           : o),
-    })),
+    }));
+  },
 
   pickUp: orderId =>
     set(s => ({ orders: s.orders.map(o => (o.id === orderId ? { ...o, pickedUpAt: now() } : o)) })),
@@ -175,6 +187,26 @@ export const useStore = create<State>((set, get) => ({
     set(s => ({ customers: s.customers.map(c => (c.id === id ? { ...c, approval: 'Approved', creditLimit, rejectReason: undefined, reviewedAt: now() } : c)) })),
   rejectCustomer: (id, reason) =>
     set(s => ({ customers: s.customers.map(c => (c.id === id ? { ...c, approval: 'Rejected', rejectReason: reason, reviewedAt: now() } : c)) })),
+  setCreditLimit: (id, limit) => set(s => ({ customers: s.customers.map(c => (c.id === id ? { ...c, creditLimit: limit } : c)) })),
+  setCustomerStatus: (id, status) => set(s => ({ customers: s.customers.map(c => (c.id === id ? { ...c, status } : c)) })),
+
+  approveOrder: id => { get().advance(id, 'Approved', {}, 'Approved by admin · sent to godown'); charge(id); },
+  rejectOrder: (id, reason) => get().advance(id, 'Rejected', {}, reason),
+  adminCancel: (id, reason) => {
+    const o = get().orders.find(x => x.id === id)!;
+    uncharge(id);
+    get().advance(id, 'Cancelled', { payStatus: o.payStatus === 'Paid' ? 'Refunded' : o.payStatus }, `Cancelled by admin: ${reason}`);
+  },
+  startProcessing: id => get().advance(id, 'Processing', {}, `${staffName(get().me)}, godown`),
+  markPacked: id => get().advance(id, 'Packed', {}, 'Packed and invoiced'),
+  assignDelivery: (id, deliveryId) => {
+    const d = STAFF.find(x => x.id === deliveryId)!;
+    const o = get().orders.find(x => x.id === id)!;
+    if (o.status === 'Assigned for Delivery') {
+      set(s => ({ orders: s.orders.map(x => (x.id === id ? { ...x, deliveryId, pickedUpAt: undefined, timeline: [...x.timeline, { status: 'Assigned for Delivery' as OrderStatus, at: now(), note: `Reassigned to ${d.name} · ${d.vehicle}` }] } : x)) }));
+    } else get().advance(id, 'Assigned for Delivery', { deliveryId }, `${d.name} · ${d.vehicle}`);
+  },
+
   saveAgent: a => {
     const s = get();
     if (a.id) {
@@ -205,3 +237,43 @@ export const cartTotal = (c: CartLine[]) =>
 export const findCustomerByPhone = (phone: string) => useStore.getState().customers.find(c => digits10(c.phone) === digits10(phone));
 export const findAgent = (id: string) => useStore.getState().agents.find(a => a.id.toUpperCase() === id.trim().toUpperCase());
 export const maskPhone = (p: string) => { const d = digits10(p); return `+91 ••••• ${d.slice(5)}`; };
+
+const staffName = (id: string) => STAFF.find(x => x.id === id)?.name ?? 'Admin';
+
+// Credit orders add to the customer's outstanding once accepted (within limit, or approved by admin).
+function charge(orderId: string) {
+  const s = useStore.getState();
+  const o = s.orders.find(x => x.id === orderId);
+  if (!o || o.method !== 'credit' || o.charged) return;
+  const amt = orderTotal(o);
+  const c = s.customers.find(x => x.id === o.customerId)!;
+  const balance = c.outstanding + amt;
+  useStore.setState({
+    orders: s.orders.map(x => (x.id === orderId ? { ...x, charged: true } : x)),
+    customers: s.customers.map(x => (x.id === c.id ? { ...x, outstanding: balance } : x)),
+    ledger: [{ id: 'l' + Date.now(), customerId: c.id, type: 'Credit purchase', ref: o.orderNo, amount: amt, balance, at: new Date().toISOString() }, ...s.ledger],
+  });
+}
+function uncharge(orderId: string) {
+  const s = useStore.getState();
+  const o = s.orders.find(x => x.id === orderId);
+  if (!o || !o.charged) return;
+  const amt = orderTotal(o);
+  const c = s.customers.find(x => x.id === o.customerId)!;
+  const balance = c.outstanding - amt;
+  useStore.setState({
+    orders: s.orders.map(x => (x.id === orderId ? { ...x, charged: false } : x)),
+    customers: s.customers.map(x => (x.id === c.id ? { ...x, outstanding: balance } : x)),
+    ledger: [{ id: 'l' + Date.now(), customerId: c.id, type: 'Repayment', ref: `${o.orderNo} cancelled`, amount: -amt, balance, at: new Date().toISOString() }, ...s.ledger],
+  });
+}
+
+// Which stage an order is in, from the mill's side.
+export type Stage = 'Approval' | 'New' | 'Processing' | 'Packed' | 'On the way' | 'Delivered' | 'Closed';
+export const stageOf = (o: Order): Stage =>
+  o.status === 'Pending Approval' ? 'Approval'
+  : o.status === 'Order Placed' || o.status === 'Approved' ? 'New'
+  : o.status === 'Processing' ? 'Processing'
+  : o.status === 'Packed' ? 'Packed'
+  : o.status === 'Assigned for Delivery' || o.status === 'Out for Delivery' ? 'On the way'
+  : o.status === 'Delivered' || o.status === 'Completed' ? 'Delivered' : 'Closed';

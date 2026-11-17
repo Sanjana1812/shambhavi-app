@@ -4,17 +4,31 @@ import { View, Text, Pressable, ScrollView, TextInput, Platform } from 'react-na
 import { Ionicons } from '@expo/vector-icons';
 import { C, F, R, rupee } from '../theme';
 import { APPROVAL_TONE, Badge, Btn, Card, Chip, Empty, Eyebrow, Field, Footer, H2, H3, KV, MaroonCard, Row, Screen, Small, fmtDate } from '../ui';
-import { Approval, digits10 } from '../data';
-import { useStore } from '../store';
+import { Approval, PAY_LABEL, STAFF, digits10, orderKg, orderTotal, productById } from '../data';
+import { Stage, stageOf, useStore } from '../store';
 import { CustomerInfo } from './agent';
 import { Sheet } from './delivery';
+import { AssignSheet } from './godown';
+import { OrderRow } from './orders';
 
 type SF = 'All' | Approval;
 const noOutline = Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : null;
 
 /* ---------- Dashboard ---------- */
 export function AdminDashboard({ navigation }: any) {
-  const { customers, agents } = useStore();
+  const { customers, agents, orders } = useStore();
+  const weekAgo = Date.now() - 7 * 864e5;
+  const live = orders.filter(o => !['Cancelled', 'Rejected'].includes(o.status));
+  const week = live.filter(o => new Date(o.placedAt).getTime() >= weekAgo);
+  const sales = week.reduce((s, o) => s + orderTotal(o), 0);
+  const kg = week.reduce((s, o) => s + orderKg(o), 0);
+  const dues = customers.reduce((s, c) => s + c.outstanding, 0);
+  const cnt = (st: Stage) => orders.filter(o => stageOf(o) === st).length;
+  const actions: { icon: keyof typeof Ionicons.glyphMap; label: string; n: number; go: () => void }[] = [
+    { icon: 'alert-circle-outline', label: 'Orders over credit limit', n: cnt('Approval'), go: () => navigation.navigate('Orders', { stage: 'Approval' }) },
+    { icon: 'person-add-outline', label: 'Customers waiting for approval', n: customers.filter(c => c.approval === 'Pending').length, go: () => navigation.navigate('Customers', { status: 'Pending', agent: 'All' }) },
+    { icon: 'bicycle-outline', label: 'Packed, no delivery person yet', n: cnt('Packed'), go: () => navigation.navigate('Orders', { stage: 'Packed' }) },
+  ];
   const n = (k: Approval) => customers.filter(c => c.approval === k).length;
   const pending = customers.filter(c => c.approval === 'Pending').sort((a, b) => b.joined.localeCompare(a.joined));
   const byAgent = agents.map(a => ({ a, count: customers.filter(c => c.agentId === a.id).length, pend: customers.filter(c => c.agentId === a.id && c.approval === 'Pending').length }));
@@ -31,7 +45,40 @@ export function AdminDashboard({ navigation }: any) {
       <Eyebrow>ADMIN</Eyebrow>
       <H2 style={{ marginTop: 2 }}>Dashboard</H2>
 
-      <MaroonCard style={{ marginTop: 16, padding: 0 }}>
+      <MaroonCard style={{ marginTop: 16, padding: 20 }}>
+        <Text style={{ fontFamily: F.label, fontSize: 11, letterSpacing: 2, color: C.goldSoft }}>LAST 7 DAYS</Text>
+        <Text style={{ fontFamily: F.price, fontSize: 30, color: C.onDark, marginTop: 4 }}>{rupee(sales)}</Text>
+        <Text style={{ fontFamily: F.body, fontSize: 13, color: C.onDarkMute }}>{week.length} orders · {kg.toLocaleString('en-IN')} kg</Text>
+        <Row gap={0} style={{ marginTop: 16, borderTopWidth: 1, borderColor: 'rgba(232,201,122,.2)', paddingTop: 14 }}>
+          {[['In godown', cnt('New') + cnt('Processing') + cnt('Packed')], ['On the way', cnt('On the way')], ['Dues', rupee(dues)]].map(([k, v], i) => (
+            <Pressable key={k as string} onPress={() => (i === 1 ? navigation.navigate('Orders', { stage: 'On the way' }) : i === 0 ? navigation.navigate('Orders', { stage: 'New' }) : undefined)} style={{ flex: 1, paddingLeft: i ? 12 : 0, borderLeftWidth: i ? 1 : 0, borderColor: 'rgba(232,201,122,.2)' }}>
+              <Text style={{ fontFamily: F.price, fontSize: 16, color: C.onDark }} numberOfLines={1} adjustsFontSizeToFit>{v}</Text>
+              <Text style={{ fontFamily: F.label, fontSize: 10, letterSpacing: 1.2, color: C.goldSoft, marginTop: 2 }}>{(k as string).toUpperCase()}</Text>
+            </Pressable>
+          ))}
+        </Row>
+      </MaroonCard>
+
+      <H3 style={{ marginTop: 22, marginBottom: 10 }}>Needs your action</H3>
+      <Card style={{ paddingVertical: 4 }}>
+        {actions.map((a, i) => (
+          <Pressable key={a.label} onPress={a.go} style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}>
+            <Row gap={12} style={{ paddingVertical: 13, borderTopWidth: i ? 1 : 0, borderColor: C.line }}>
+              <Ionicons name={a.icon} size={20} color={a.n ? C.maroon : C.mute} />
+              <Text style={{ flex: 1, fontFamily: F.bodyMed, fontSize: 14, color: a.n ? C.ink : C.mute }}>{a.label}</Text>
+              {a.n ? (
+                <View style={{ minWidth: 26, height: 26, borderRadius: 13, paddingHorizontal: 8, backgroundColor: C.gold, alignItems: 'center', justifyContent: 'center' }}>
+                  <Text style={{ fontFamily: F.bodySemi, fontSize: 13, color: C.maroon }}>{a.n}</Text>
+                </View>
+              ) : <Ionicons name="checkmark" size={18} color={C.mute} />}
+            </Row>
+          </Pressable>
+        ))}
+      </Card>
+
+      <H3 style={{ marginTop: 22, marginBottom: 0 }}>Agents and customers</H3>
+
+      <MaroonCard style={{ marginTop: 12, padding: 0 }}>
         <Pressable onPress={() => navigation.navigate('Agents')}>
           <Row gap={0}>
             {[
@@ -194,8 +241,10 @@ const LIMITS = [0, 25000, 50000, 100000];
 
 export function AdminCustomer({ navigation, route }: any) {
   const c = useStore(s => s.customers.find(x => x.id === route.params.id));
-  const { approveCustomer, rejectCustomer } = useStore();
-  const [sheet, setSheet] = useState<'approve' | 'reject' | null>(null);
+  const { approveCustomer, rejectCustomer, setCreditLimit, setCustomerStatus } = useStore();
+  const allOrders = useStore(s => s.orders);
+  const custOrders = React.useMemo(() => allOrders.filter(o => o.customerId === route.params.id).sort((a, b) => b.placedAt.localeCompare(a.placedAt)), [allOrders, route.params.id]);
+  const [sheet, setSheet] = useState<'approve' | 'reject' | 'limit' | null>(null);
   const [limit, setLimit] = useState('0');
   const [reason, setReason] = useState('');
   const [other, setOther] = useState('');
@@ -229,14 +278,27 @@ export function AdminCustomer({ navigation, route }: any) {
         <Card style={{ marginTop: 14 }}>
           <KV k="Credit limit" v={c.creditLimit ? rupee(c.creditLimit) : 'No credit'} bold />
           <KV k="Outstanding" v={rupee(c.outstanding)} />
-          <KV k="Account" v={c.status} />
+          <KV k="Available" v={rupee(Math.max(0, c.creditLimit - c.outstanding))} />
+          <KV k="Account" v={c.status === 'Active' ? 'Active' : 'On hold'} />
+          <Row gap={10} style={{ marginTop: 12 }}>
+            <Btn title="Change limit" icon="create-outline" small variant="outline" style={{ flex: 1 }} onPress={() => { setLimit(String(c.creditLimit)); setSheet('limit'); }} />
+            <Btn title={c.status === 'Active' ? 'Put on hold' : 'Reactivate'} icon={c.status === 'Active' ? 'pause' : 'play'} small variant={c.status === 'Active' ? 'ghost' : 'primary'} style={{ flex: 1 }}
+              onPress={() => setCustomerStatus(c.id, c.status === 'Active' ? 'Blocked' : 'Active')} />
+          </Row>
+          {c.status !== 'Active' ? <Small style={{ marginTop: 8 }}>On hold: the customer can't log in or place orders.</Small> : null}
         </Card>
       ) : null}
       <View style={{ height: 14 }} />
       <CustomerInfo c={c} />
+      {custOrders.length ? (
+        <>
+          <H3 style={{ marginTop: 20, marginBottom: 10 }}>Orders · {custOrders.length}</H3>
+          {custOrders.slice(0, 5).map(o => <OrderRow key={o.id} o={o} onPress={() => navigation.navigate('AdminOrder', { id: o.id })} />)}
+        </>
+      ) : null}
 
-      <Sheet open={sheet === 'approve'} onClose={() => setSheet(null)}>
-        <H3>Approve {c.name}?</H3>
+      <Sheet open={sheet === 'approve' || sheet === 'limit'} onClose={() => setSheet(null)}>
+        <H3>{sheet === 'limit' ? 'Change credit limit' : `Approve ${c.name}?`}</H3>
         <Small style={{ marginTop: 4, marginBottom: 16 }}>Set the credit limit. Use ₹0 for cash or advance only. You can change it later.</Small>
         <Text style={{ fontFamily: F.label, fontSize: 10.5, letterSpacing: 1.4, color: C.mute, marginBottom: 6 }}>CREDIT LIMIT</Text>
         <Row gap={6} style={{ borderWidth: 1, borderColor: C.line, borderRadius: R.md, backgroundColor: C.card, paddingHorizontal: 14, height: 52 }}>
@@ -246,8 +308,8 @@ export function AdminCustomer({ navigation, route }: any) {
         <Row gap={8} style={{ marginTop: 10, flexWrap: 'wrap' }}>
           {LIMITS.map(l => <Chip key={l} label={l ? rupee(l) : 'No credit'} on={lim === l} onPress={() => setLimit(String(l))} />)}
         </Row>
-        <Btn title={`Approve${lim ? ` with ${rupee(lim)} credit` : ''}`} icon="checkmark" full style={{ marginTop: 20 }}
-          onPress={() => { approveCustomer(c.id, lim); setSheet(null); }} />
+        <Btn title={sheet === 'limit' ? `Save ${lim ? rupee(lim) : 'no credit'}` : `Approve${lim ? ` with ${rupee(lim)} credit` : ''}`} icon="checkmark" full style={{ marginTop: 20 }}
+          onPress={() => { sheet === 'limit' ? setCreditLimit(c.id, lim) : approveCustomer(c.id, lim); setSheet(null); }} />
       </Sheet>
 
       <Sheet open={sheet === 'reject'} onClose={() => setSheet(null)}>
@@ -374,6 +436,166 @@ export function AdminMore() {
         ))}
       </Card>
       <Btn title="Log out" icon="log-out-outline" variant="outline" full style={{ marginTop: 20 }} onPress={logout} />
+    </Screen>
+  );
+}
+
+/* ---------- Orders ---------- */
+const OF: { k: 'All' | Stage; l: string }[] = [
+  { k: 'All', l: 'All' }, { k: 'Approval', l: 'Approval' }, { k: 'New', l: 'New' }, { k: 'Processing', l: 'Processing' },
+  { k: 'Packed', l: 'Packed' }, { k: 'On the way', l: 'On the way' }, { k: 'Delivered', l: 'Delivered' }, { k: 'Closed', l: 'Cancelled' },
+];
+
+export function AdminOrders({ navigation, route }: any) {
+  const { orders, customers } = useStore();
+  const [f, setF] = useState<'All' | Stage>(route.params?.stage ?? 'All');
+  const [q, setQ] = useState('');
+  useEffect(() => { if (route.params?.stage) setF(route.params.stage); }, [route.params?.stage]);
+  const nq = q.trim().toLowerCase();
+  const list = orders
+    .filter(o => f === 'All' || stageOf(o) === f)
+    .filter(o => !nq || [o.orderNo, o.invoiceNo ?? '', customers.find(c => c.id === o.customerId)?.name ?? ''].join(' ').toLowerCase().includes(nq))
+    .sort((a, b) => b.placedAt.localeCompare(a.placedAt));
+  const count = (k: 'All' | Stage) => (k === 'All' ? orders.length : orders.filter(o => stageOf(o) === k).length);
+  return (
+    <Screen>
+      <H2>Orders</H2>
+      <Row gap={8} style={{ marginTop: 14, marginBottom: 14, height: 42, borderRadius: R.pill, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, paddingHorizontal: 14 }}>
+        <Ionicons name="search" size={16} color={C.mute} />
+        <TextInput value={q} onChangeText={setQ} placeholder="Search order, invoice or shop" placeholderTextColor="#A08A7A" style={[{ flex: 1, fontFamily: F.body, fontSize: 14, color: C.ink }, noOutline]} />
+      </Row>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14, marginHorizontal: -18 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 18 }}>
+        {OF.map(x => <Chip key={x.k} label={`${x.l} · ${count(x.k)}`} on={f === x.k} onPress={() => setF(x.k)} />)}
+      </ScrollView>
+      {list.length === 0 ? <Empty icon="receipt-outline" title="No orders here" /> : list.map(o => <OrderRow key={o.id} o={o} showCustomer onPress={() => navigation.navigate('AdminOrder', { id: o.id })} />)}
+    </Screen>
+  );
+}
+
+const ORDER_REJECT = ['Over credit limit', 'Old dues not cleared', 'Stock not available', 'Customer asked to cancel'];
+
+export function AdminOrder({ navigation, route }: any) {
+  const o = useStore(s => s.orders.find(x => x.id === route.params.id));
+  const c = useStore(s => s.customers.find(x => x.id === o?.customerId));
+  const agents = useStore(s => s.agents);
+  const { approveOrder, rejectOrder, adminCancel } = useStore();
+  const [sheet, setSheet] = useState<'reject' | 'cancel' | 'assign' | null>(null);
+  const [reason, setReason] = useState('');
+  if (!o || !c) return <Screen><Empty icon="receipt-outline" title="Order not found" /></Screen>;
+  const st = stageOf(o);
+  const total = orderTotal(o);
+  const d = STAFF.find(x => x.id === o.deliveryId);
+  const agent = agents.find(a => a.id === c.agentId);
+  const canCancel = ['Approval', 'New', 'Processing', 'Packed'].includes(st) || o.status === 'Assigned for Delivery';
+  const available = c.creditLimit - c.outstanding;
+  return (
+    <Screen footer={st === 'Approval' ? (
+      <Footer>
+        <Row gap={10}>
+          <Btn title="Reject" icon="close" variant="outline" style={{ flex: 1 }} onPress={() => { setReason(''); setSheet('reject'); }} />
+          <Btn title="Approve order" icon="checkmark" style={{ flex: 1.4 }} onPress={() => approveOrder(o.id)} />
+        </Row>
+      </Footer>
+    ) : undefined}>
+      <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <View style={{ flex: 1 }}>
+          <Eyebrow>{o.invoiceNo ?? 'No invoice yet'}</Eyebrow>
+          <H2 style={{ marginTop: 2 }}>{o.orderNo}</H2>
+          <Small>Placed {fmtDate(o.placedAt)}</Small>
+        </View>
+        <Badge label={o.status} />
+      </Row>
+
+      {st === 'Approval' ? (
+        <Card style={{ marginTop: 16, backgroundColor: C.goldSoft, borderColor: C.gold }}>
+          <Text style={{ fontFamily: F.label, fontSize: 10.5, letterSpacing: 1.6, color: C.maroon }}>CREDIT CHECK</Text>
+          <KV k="Credit limit" v={rupee(c.creditLimit)} />
+          <KV k="Already used" v={rupee(c.outstanding)} />
+          <KV k="This order" v={rupee(total)} />
+          <View style={{ height: 1, backgroundColor: C.gold, marginVertical: 8 }} />
+          <KV k={available - total < 0 ? 'Over the limit by' : 'Left after this order'} v={rupee(Math.abs(available - total))} bold />
+        </Card>
+      ) : null}
+
+      <Card style={{ marginTop: 14 }} onPress={() => navigation.navigate('AdminCustomer', { id: c.id })}>
+        <Row gap={12}>
+          <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: C.bg2, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ fontFamily: F.head, fontSize: 18, color: C.maroon }}>{c.name[0]}</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontFamily: F.bodySemi, fontSize: 14.5, color: C.ink }} numberOfLines={1}>{c.name}</Text>
+            <Small numberOfLines={1}>{c.code} · {c.area}{agent ? ` · ${agent.id} ${agent.name.split(' ')[0]}` : ''}</Small>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={C.gold} />
+        </Row>
+      </Card>
+
+      <H3 style={{ marginTop: 20, marginBottom: 10 }}>Items</H3>
+      <Card style={{ paddingVertical: 6 }}>
+        {o.lines.map((l, i) => (
+          <Row key={i} style={{ justifyContent: 'space-between', paddingVertical: 8, borderTopWidth: i ? 1 : 0, borderColor: C.line }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontFamily: F.bodyMed, fontSize: 14, color: C.ink }}>{productById(l.productId).name}</Text>
+              <Small>{l.kg} kg × {l.qty} · {rupee(l.price)} each</Small>
+            </View>
+            <Text style={{ fontFamily: F.price, fontSize: 14.5, color: C.ink }}>{rupee(l.price * l.qty)}</Text>
+          </Row>
+        ))}
+        <Row style={{ justifyContent: 'space-between', paddingVertical: 10, borderTopWidth: 1, borderColor: C.line }}>
+          <Text style={{ fontFamily: F.bodySemi, fontSize: 14.5, color: C.ink }}>Total · {PAY_LABEL[o.method]}</Text>
+          <Text style={{ fontFamily: F.price, fontSize: 17, color: C.maroon }}>{rupee(total)}</Text>
+        </Row>
+      </Card>
+
+      {st === 'Packed' || st === 'On the way' || d ? (
+        <>
+          <H3 style={{ marginTop: 20, marginBottom: 10 }}>Delivery</H3>
+          <Card>
+            <Row gap={12}>
+              <Ionicons name="bicycle" size={20} color={C.gold} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontFamily: F.bodySemi, fontSize: 14.5, color: C.ink }}>{d ? d.name : 'Not assigned yet'}</Text>
+                <Small>{d ? `${d.vehicle} · ${o.status === 'Out for Delivery' ? 'on the way' : o.status === 'Assigned for Delivery' ? (o.pickedUpAt ? 'picked up' : 'to pick up') : o.status.toLowerCase()}` : 'Packed at the godown'}</Small>
+              </View>
+              {st === 'Packed' || o.status === 'Assigned for Delivery'
+                ? <Btn title={d ? 'Change' : 'Assign'} small variant={d ? 'outline' : 'primary'} onPress={() => setSheet('assign')} /> : null}
+            </Row>
+            {o.proof?.received ? <Small style={{ marginTop: 10 }}>Collected {rupee(o.proof.received)} · {o.proof.mode}</Small> : null}
+          </Card>
+        </>
+      ) : null}
+
+      <H3 style={{ marginTop: 20, marginBottom: 10 }}>Timeline</H3>
+      <Card>
+        {[...o.timeline].reverse().map((t, i) => (
+          <Row key={i} gap={12} style={{ alignItems: 'flex-start', paddingBottom: i < o.timeline.length - 1 ? 14 : 0 }}>
+            <View style={{ alignItems: 'center' }}>
+              <View style={{ width: 10, height: 10, borderRadius: 5, marginTop: 5, backgroundColor: i === 0 ? C.gold : C.maroon }} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontFamily: i === 0 ? F.bodySemi : F.bodyMed, fontSize: 14, color: C.ink }}>{t.status}</Text>
+              <Small>{fmtDate(t.at)}{t.note ? ` · ${t.note}` : ''}</Small>
+            </View>
+          </Row>
+        ))}
+      </Card>
+
+      {canCancel && st !== 'Approval' ? (
+        <Pressable onPress={() => { setReason(''); setSheet('cancel'); }} style={{ alignSelf: 'center', marginTop: 22, padding: 6 }}>
+          <Text style={{ fontFamily: F.bodyMed, fontSize: 13.5, color: C.red }}>Cancel this order</Text>
+        </Pressable>
+      ) : null}
+
+      <Sheet open={sheet === 'reject' || sheet === 'cancel'} onClose={() => setSheet(null)}>
+        <H3>{sheet === 'reject' ? `Reject ${o.orderNo}?` : `Cancel ${o.orderNo}?`}</H3>
+        <Small style={{ marginTop: 4, marginBottom: 14 }}>The customer sees this reason on their order.{o.charged ? ' The credit amount is taken off their dues.' : ''}</Small>
+        <Row gap={8} style={{ flexWrap: 'wrap' }}>
+          {ORDER_REJECT.map(r => <Chip key={r} label={r} on={reason === r} onPress={() => setReason(r)} />)}
+        </Row>
+        <Btn title={sheet === 'reject' ? 'Reject order' : 'Cancel order'} variant="danger" full disabled={!reason} style={{ marginTop: 18 }}
+          onPress={() => { sheet === 'reject' ? rejectOrder(o.id, reason) : adminCancel(o.id, reason); setSheet(null); }} />
+      </Sheet>
+      <AssignSheet key={o.id + (o.deliveryId ?? '')} open={sheet === 'assign'} order={o} onClose={() => setSheet(null)} />
     </Screen>
   );
 }

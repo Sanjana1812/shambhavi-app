@@ -136,6 +136,7 @@ export type Order = {
   address: string;
   pickedUpAt?: string;
   proof?: DeliveryProof;
+  charged?: boolean; // credit amount added to the customer's outstanding
 };
 export type DeliveryProof = { photo?: string; signature?: string[]; received?: number; mode?: 'Cash' | 'UPI'; ref?: string; at: string };
 
@@ -198,7 +199,7 @@ export const SEED_ORDERS: Order[] = [
   {
     id: 'o1', orderNo: 'SO-1048', customerId: 'c1', placedAt: t('2026-11-13T10:20:00+05:30'),
     lines: [{ productId: 'sona-raw', kg: 26, qty: 4, price: 1530 }, { productId: 'basmati', kg: 10, qty: 2, price: 1255 }],
-    method: 'credit', status: 'Out for Delivery', payStatus: 'On Credit', invoiceNo: 'INV/2026-27/00212', deliveryId: 'a1', address: addr('c1'),
+    method: 'credit', charged: true, status: 'Out for Delivery', payStatus: 'On Credit', invoiceNo: 'INV/2026-27/00212', deliveryId: 'a1', address: addr('c1'),
     timeline: [
       { status: 'Order Placed', at: t('2026-11-13T10:20:00+05:30') },
       { status: 'Processing', at: t('2026-11-13T11:05:00+05:30') },
@@ -265,6 +266,12 @@ export const SEED_ORDERS: Order[] = [
     lines: [{ productId: 'sona-steam', kg: 26, qty: 10, price: 1630 }],
     method: 'cod', status: 'Assigned for Delivery', payStatus: 'Unpaid', invoiceNo: 'INV/2026-27/00213', deliveryId: 'a1', address: addr('c2'),
     timeline: [{ status: 'Order Placed', at: t('2026-11-14T09:10:00+05:30') }, { status: 'Processing', at: t('2026-11-14T09:20:00+05:30') }, { status: 'Packed', at: t('2026-11-14T10:00:00+05:30') }, { status: 'Assigned for Delivery', at: t('2026-11-14T10:05:00+05:30') }],
+  },
+  {
+    id: 'o11', orderNo: 'SO-1054', customerId: 'c2', placedAt: t('2026-11-16T18:20:00+05:30'),
+    lines: [{ productId: 'basmati', kg: 26, qty: 4, price: 3160 }, { productId: 'sona-steam', kg: 26, qty: 6, price: 1630 }],
+    method: 'cod', status: 'Processing', payStatus: 'Unpaid', address: addr('c2'),
+    timeline: [{ status: 'Order Placed', at: t('2026-11-16T18:20:00+05:30') }, { status: 'Processing', at: t('2026-11-17T09:10:00+05:30'), note: 'Manjunath, godown' }],
   },
   {
     id: 'o9', orderNo: 'SO-1052', customerId: 'c3', placedAt: t('2026-11-15T17:40:00+05:30'),

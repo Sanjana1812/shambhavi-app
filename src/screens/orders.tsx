@@ -3,13 +3,13 @@ import { View, Text, Pressable, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { C, F, R, rupee } from '../theme';
 import { Badge, Btn, Card, Chip, Divider, Empty, Eyebrow, H1, H2, H3, KV, Logo, Ornament, P, ProductThumb, Row, Screen, Small, fmtDate } from '../ui';
-import { CUSTOMERS, Order, OrderStatus, PAY_LABEL, STAFF, gstRate, lineTotal, orderTax, orderTotal, productById } from '../data';
+import { Order, OrderStatus, PAY_LABEL, STAFF, gstRate, lineTotal, orderTax, orderTotal, productById } from '../data';
 import { useStore } from '../store';
 
 const DONE = ['Completed', 'Cancelled', 'Rejected'];
 
 export function OrderRow({ o, onPress, showCustomer }: { o: Order; onPress: () => void; showCustomer?: boolean }) {
-  const cust = CUSTOMERS.find(c => c.id === o.customerId);
+  const cust = useStore(st => st.customers.find(c => c.id === o.customerId));
   return (
     <Card onPress={onPress} style={{ marginBottom: 10 }}>
       <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -184,7 +184,7 @@ export function OrderDetail({ navigation, route }: any) {
 
 export function Invoice({ route }: any) {
   const o = useStore(s => s.orders.find(x => x.id === route.params.id))!;
-  const cust = CUSTOMERS.find(c => c.id === o.customerId)!;
+  const cust = useStore(st => st.customers.find(c => c.id === o.customerId))!;
   const [note, setNote] = useState('');
   const placed = o.timeline.find(t => t.status === 'Packed')?.at ?? o.placedAt;
   const taxable = orderTotal(o) - orderTax(o);
