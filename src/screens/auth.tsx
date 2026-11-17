@@ -151,9 +151,9 @@ function Doorway({ navigation, route }: any) {
                   <View style={{ width: 22 }} />
                 </Row>
                 <View>
-                  <Text style={{ fontFamily: F.label, fontSize: 11.5, letterSpacing: 2.5, color: C.goldSoft }}>I'M A</Text>
+                  <Text style={{ fontFamily: F.label, fontSize: 13, letterSpacing: 2.5, color: C.goldSoft }}>I'M A</Text>
                   <Text style={{ fontFamily: F.head, fontSize: 46, lineHeight: 52, color: C.onDark }}>Customer</Text>
-                  <Text style={{ fontFamily: F.body, fontSize: 14, color: C.onDarkMute, marginTop: 4 }}>Order rice, track deliveries, pay your way</Text>
+                  <Text style={{ fontFamily: F.body, fontSize: 15, color: C.onDarkMute, marginTop: 4 }}>Order rice, track deliveries, pay your way</Text>
                 </View>
                 <Row style={{ justifyContent: 'flex-end' }}><DoorArrow dark /></Row>
               </Pressable>
@@ -175,9 +175,9 @@ function Doorway({ navigation, route }: any) {
             <Animated.View style={{ flex: 1, opacity: doorFade, transform: [{ translateY: slideBot }] }}>
               <Pressable onPress={() => choose('agent')} disabled={!!side} style={{ flex: 1, paddingHorizontal: 24, paddingTop: 22, paddingBottom: ins.bottom + 18, justifyContent: 'space-between' }}>
                 <View>
-                  <Text style={{ fontFamily: F.label, fontSize: 11.5, letterSpacing: 2.5, color: C.gold }}>I'M A SHAMBHAVI</Text>
+                  <Text style={{ fontFamily: F.label, fontSize: 13, letterSpacing: 2.5, color: C.gold }}>I'M A SHAMBHAVI</Text>
                   <Text style={{ fontFamily: F.head, fontSize: 46, lineHeight: 52, color: C.maroon }}>Agent</Text>
-                  <Text style={{ fontFamily: F.body, fontSize: 14, color: C.mute, marginTop: 4 }}>Add shops and track their approvals</Text>
+                  <Text style={{ fontFamily: F.body, fontSize: 15, color: C.mute, marginTop: 4 }}>Add shops and track their approvals</Text>
                 </View>
                 <Row style={{ justifyContent: 'space-between' }}>
                   <Pressable onPress={() => navigation.navigate('Login', { staff: true })} hitSlop={10} style={{ paddingVertical: 6 }}>
@@ -251,14 +251,14 @@ function SignIn({ side, onBack, navigation }: { side: Side; onBack: () => void; 
         </Row>
 
         <View style={{ marginTop: 44 }}>
-          <Text style={{ fontFamily: F.label, fontSize: 11.5, letterSpacing: 2.5, color: accent }}>{dark ? 'CUSTOMER SIGN IN' : 'AGENT SIGN IN'}</Text>
+          <Text style={{ fontFamily: F.label, fontSize: 13, letterSpacing: 2.5, color: accent }}>{dark ? 'CUSTOMER SIGN IN' : 'AGENT SIGN IN'}</Text>
           <Text style={{ fontFamily: F.head, fontSize: 36, lineHeight: 42, color: ink, marginTop: 4 }}>{dark ? 'Welcome back' : 'Your Agent ID'}</Text>
-          <Text style={{ fontFamily: F.body, fontSize: 14, lineHeight: 21, color: sub, marginTop: 6 }}>
+          <Text style={{ fontFamily: F.body, fontSize: 15, lineHeight: 22, color: sub, marginTop: 6 }}>
             {dark ? 'Use the number your Shambhavi agent registered for you.' : "We'll send a code to the mobile number registered with your ID."}
           </Text>
         </View>
 
-        <Text style={{ fontFamily: F.label, fontSize: 11, letterSpacing: 1.6, color: sub, marginTop: 36 }}>{dark ? 'MOBILE NUMBER' : 'AGENT ID'}</Text>
+        <Text style={{ fontFamily: F.label, fontSize: 12.5, letterSpacing: 1.6, color: sub, marginTop: 36 }}>{dark ? 'MOBILE NUMBER' : 'AGENT ID'}</Text>
         <Row gap={10} style={{ marginTop: 6, borderBottomWidth: focus ? 2 : 1, borderColor: focus ? accent : dark ? 'rgba(232,212,180,.4)' : C.line, paddingBottom: focus ? 7 : 8 }}>
           {dark ? <Text style={{ fontFamily: F.bodyMed, fontSize: 22, color: sub }}>+91</Text> : <Ionicons name="id-card-outline" size={22} color={accent} />}
           <TextInput
