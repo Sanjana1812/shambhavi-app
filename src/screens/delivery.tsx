@@ -1,4 +1,4 @@
-// Delivery agent app: today's run, delivery detail, proof of delivery, cash hand-over, profile.
+// Delivery app: today's run, delivery detail, proof of delivery, cash hand-over, profile.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, Pressable, Image, Animated, Easing, Platform, Linking, Modal, ScrollView, TextInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -20,19 +20,19 @@ const stageOf = (o: Order): Stage => (isDone(o) ? 'done' : o.status === 'Out for
 
 function useMyRun() {
   const { orders, me } = useStore();
-  return useMemo(() => orders.filter(o => o.agentId === me && (o.status === 'Assigned for Delivery' || o.status === 'Out for Delivery' || isDone(o))), [orders, me]);
+  return useMemo(() => orders.filter(o => o.deliveryId === me && (o.status === 'Assigned for Delivery' || o.status === 'Out for Delivery' || isDone(o))), [orders, me]);
 }
 
 /* ---------- Header ---------- */
-export function AgentHeader() {
+export function RoleHeader({ tag = 'DELIVERY', icon = 'bicycle' }: { tag?: string; icon?: keyof typeof Ionicons.glyphMap }) {
   const ins = useSafeAreaInsets();
   return (
     <View style={{ paddingTop: ins.top + 6, paddingHorizontal: 18, paddingBottom: 10, backgroundColor: C.bar, borderBottomWidth: 1, borderColor: C.line }}>
       <Row style={{ justifyContent: 'space-between', height: 40 }}>
         <Logo size={25} />
         <Row gap={6} style={{ borderWidth: 1, borderColor: C.line, backgroundColor: C.bg, paddingHorizontal: 10, paddingVertical: 5, borderRadius: R.pill }}>
-          <Ionicons name="bicycle" size={14} color={C.gold} />
-          <Text style={{ fontFamily: F.label, fontSize: 10.5, letterSpacing: 1.6, color: C.maroon }}>DELIVERY</Text>
+          <Ionicons name={icon} size={14} color={C.gold} />
+          <Text style={{ fontFamily: F.label, fontSize: 10.5, letterSpacing: 1.6, color: C.maroon }}>{tag}</Text>
         </Row>
       </Row>
     </View>
@@ -52,7 +52,7 @@ function PayPill({ o, big }: { o: Order; big?: boolean }) {
 }
 
 /* ---------- Today ---------- */
-export function AgentToday({ navigation }: any) {
+export function DeliveryToday({ navigation }: any) {
   const { me, orders, cash } = useStore();
   const agent = STAFF.find(a => a.id === me)!;
   const run = useMyRun();
@@ -132,7 +132,7 @@ export function AgentToday({ navigation }: any) {
 }
 
 /* ---------- Bottom sheet ---------- */
-function Sheet({ open, onClose, children }: { open: boolean; onClose: () => void; children: React.ReactNode }) {
+export function Sheet({ open, onClose, children }: { open: boolean; onClose: () => void; children: React.ReactNode }) {
   const ins = useSafeAreaInsets();
   return (
     <Modal transparent visible={open} animationType="fade" onRequestClose={onClose}>
@@ -149,7 +149,7 @@ function Sheet({ open, onClose, children }: { open: boolean; onClose: () => void
 const REASONS = ['Shop closed', 'Customer refused', 'Wrong address', 'Customer not reachable', 'Payment not ready'];
 
 /* ---------- Delivery detail ---------- */
-export function AgentDelivery({ navigation, route }: any) {
+export function DeliveryDetail({ navigation, route }: any) {
   const o = useStore(s => s.orders.find(x => x.id === route.params.id));
   const c = useStore(s => s.customers.find(x => x.id === o?.customerId));
   const { pickUp, startDelivery, failDelivery } = useStore();
@@ -314,7 +314,7 @@ function SignaturePad({ strokes, onChange, onActive }: { strokes: string[]; onCh
 }
 
 /* ---------- Mark delivered (proof) ---------- */
-export function AgentDeliver({ navigation, route }: any) {
+export function DeliveryConfirm({ navigation, route }: any) {
   const o = useStore(s => s.orders.find(x => x.id === route.params.id))!;
   const c = useStore(s => s.customers.find(x => x.id === o.customerId))!;
   const deliver = useStore(s => s.deliver);
@@ -427,7 +427,7 @@ export function AgentDeliver({ navigation, route }: any) {
 }
 
 /* ---------- Delivered success ---------- */
-export function AgentDelivered({ navigation, route }: any) {
+export function DeliveryDone({ navigation, route }: any) {
   const ins = useSafeAreaInsets();
   const o = useStore(s => s.orders.find(x => x.id === route.params.id))!;
   const c = useStore(s => s.customers.find(x => x.id === o.customerId))!;
@@ -485,12 +485,12 @@ export function AgentDelivered({ navigation, route }: any) {
 }
 
 /* ---------- Cash ---------- */
-export function AgentCash() {
+export function DeliveryCash() {
   const { orders, cash, me, customers, handOver } = useStore();
   const due = cashInHand(orders, cash, me);
   const inHand = due.reduce((s, o) => s + (o.proof?.received ?? 0), 0);
-  const upi = orders.filter(o => o.agentId === me && o.proof?.mode === 'UPI');
-  const mine = cash.filter(c => c.agentId === me);
+  const upi = orders.filter(o => o.deliveryId === me && o.proof?.mode === 'UPI');
+  const mine = cash.filter(c => c.deliveryId === me);
   const [confirm, setConfirm] = useState(false);
   const [sent, setSent] = useState(false);
   const name = (no: string) => customers.find(c => c.id === orders.find(o => o.orderNo === no)?.customerId)?.name ?? no;
@@ -581,10 +581,10 @@ export function AgentCash() {
 }
 
 /* ---------- Profile ---------- */
-export function AgentProfile({ navigation }: any) {
+export function DeliveryProfile({ navigation }: any) {
   const { me, orders, logout, customers } = useStore();
   const a = STAFF.find(x => x.id === me)!;
-  const done = orders.filter(o => o.agentId === me && isDone(o)).sort((x, y) => (y.proof?.at ?? y.placedAt).localeCompare(x.proof?.at ?? x.placedAt));
+  const done = orders.filter(o => o.deliveryId === me && isDone(o)).sort((x, y) => (y.proof?.at ?? y.placedAt).localeCompare(x.proof?.at ?? x.placedAt));
   const kg = done.reduce((s, o) => s + orderKg(o), 0);
   return (
     <Screen>
@@ -595,7 +595,7 @@ export function AgentProfile({ navigation }: any) {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={{ fontFamily: F.head, fontSize: 20, color: C.onDark }}>{a.name}</Text>
-            <Text style={{ fontFamily: F.body, fontSize: 12.5, color: C.onDarkMute }}>Delivery agent · {a.phone}</Text>
+            <Text style={{ fontFamily: F.body, fontSize: 12.5, color: C.onDarkMute }}>Delivery · {a.phone}</Text>
           </View>
         </Row>
         <Row style={{ marginTop: 16, justifyContent: 'space-between', backgroundColor: 'rgba(255,255,255,.08)', borderRadius: R.sm, padding: 10 }}>

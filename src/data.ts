@@ -131,7 +131,7 @@ export type Order = {
   status: OrderStatus;
   payStatus: PaymentStatus;
   invoiceNo?: string;
-  agentId?: string;
+  deliveryId?: string;
   timeline: TimelineEntry[];
   address: string;
   pickedUpAt?: string;
@@ -151,14 +151,36 @@ export type Customer = {
   outstanding: number;
   status: 'Active' | 'Blocked' | 'Inactive';
   joined: string;
+  area: string;
+  agentId: string;          // the Agent who added this customer
+  approval: Approval;       // customers can log in only when Approved
+  rejectReason?: string;
+  reviewedAt?: string;
+  notes?: string;
 };
+export type Approval = 'Pending' | 'Approved' | 'Rejected';
+
+// Agents are field staff who add customers. Admin creates and manages them.
+export type Agent = { id: string; name: string; phone: string; area: string; active: boolean; joined: string };
+export const AGENTS: Agent[] = [
+  { id: 'AG1', name: 'Suresh Naik', phone: '+91 98861 10001', area: 'Gandhi Nagar', active: true, joined: '2026-04-02' },
+  { id: 'AG2', name: 'Pavithra K', phone: '+91 98861 10002', area: 'Saraswathipuram', active: true, joined: '2026-04-15' },
+  { id: 'AG3', name: 'Mohan Das', phone: '+91 98861 10003', area: 'Hunsur Road', active: true, joined: '2026-05-08' },
+  { id: 'AG4', name: 'Deepa R', phone: '+91 98861 10004', area: 'Vidyaranyapuram', active: true, joined: '2026-06-20' },
+  { id: 'AG5', name: 'Imran Pasha', phone: '+91 98861 10005', area: 'Kuvempunagar', active: false, joined: '2026-03-11' },
+];
+export const AREAS = ['Gandhi Nagar', 'Saraswathipuram', 'Hunsur Road', 'Vidyaranyapuram', 'Kuvempunagar', 'Vijayanagar', 'Jayalakshmipuram'];
+export const digits10 = (p: string) => p.replace(/\D/g, '').slice(-10);
 
 export const CUSTOMERS: Customer[] = [
-  { id: 'c1', code: 'CUST-000123', name: 'Sri Lakshmi Kirana Stores', owner: 'Ramesh Kumar', phone: '+91 98480 12345', address: '12-4-56, Gandhi Nagar, Mysuru – 570001', gstin: '29ABCDE1234F1Z5', creditLimit: 50000, outstanding: 18450, status: 'Active', joined: '2026-06-12' },
-  { id: 'c2', code: 'CUST-000124', name: 'Annapurna Caterers', owner: 'Suma Rao', phone: '+91 99001 22334', address: '88, Saraswathipuram, Mysuru – 570009', creditLimit: 120000, outstanding: 64200, status: 'Active', joined: '2026-07-02' },
-  { id: 'c3', code: 'CUST-000125', name: 'Hotel Mayura', owner: 'Prakash Shetty', phone: '+91 97404 55667', address: 'Hunsur Road, Mysuru – 570017', gstin: '29PQRST5678K1Z2', creditLimit: 80000, outstanding: 0, status: 'Active', joined: '2026-08-19' },
-  { id: 'c4', code: 'CUST-000126', name: 'Venkateshwara Provisions', owner: 'Anil Gowda', phone: '+91 96860 77889', address: 'Vidyaranyapuram, Mysuru – 570008', creditLimit: 0, outstanding: 0, status: 'Active', joined: '2026-10-03' },
-  { id: 'c5', code: 'CUST-000127', name: 'Kaveri Mess', owner: 'Latha N', phone: '+91 90089 99001', address: 'Kuvempunagar, Mysuru – 570023', creditLimit: 30000, outstanding: 31200, status: 'Blocked', joined: '2026-05-21' },
+  { id: 'c1', code: 'CUST-000123', name: 'Sri Lakshmi Kirana Stores', owner: 'Ramesh Kumar', phone: '+91 98480 12345', address: '12-4-56, Gandhi Nagar, Mysuru – 570001', gstin: '29ABCDE1234F1Z5', creditLimit: 50000, outstanding: 18450, status: 'Active', joined: '2026-06-12', area: 'Gandhi Nagar', agentId: 'AG1', approval: 'Approved' },
+  { id: 'c2', code: 'CUST-000124', name: 'Annapurna Caterers', owner: 'Suma Rao', phone: '+91 99001 22334', address: '88, Saraswathipuram, Mysuru – 570009', creditLimit: 120000, outstanding: 64200, status: 'Active', joined: '2026-07-02', area: 'Saraswathipuram', agentId: 'AG2', approval: 'Approved' },
+  { id: 'c3', code: 'CUST-000125', name: 'Hotel Mayura', owner: 'Prakash Shetty', phone: '+91 97404 55667', address: 'Hunsur Road, Mysuru – 570017', gstin: '29PQRST5678K1Z2', creditLimit: 80000, outstanding: 0, status: 'Active', joined: '2026-08-19', area: 'Hunsur Road', agentId: 'AG3', approval: 'Approved' },
+  { id: 'c4', code: 'CUST-000126', name: 'Venkateshwara Provisions', owner: 'Anil Gowda', phone: '+91 96860 77889', address: 'Vidyaranyapuram, Mysuru – 570008', creditLimit: 0, outstanding: 0, status: 'Active', joined: '2026-10-03', area: 'Vidyaranyapuram', agentId: 'AG4', approval: 'Approved' },
+  { id: 'c5', code: 'CUST-000127', name: 'Kaveri Mess', owner: 'Latha N', phone: '+91 90089 99001', address: 'Kuvempunagar, Mysuru – 570023', creditLimit: 30000, outstanding: 31200, status: 'Blocked', joined: '2026-05-21', area: 'Kuvempunagar', agentId: 'AG1', approval: 'Approved' },
+  { id: 'c6', code: 'CUST-000128', name: 'Sri Ganesh Stores', owner: 'Nagaraj B', phone: '+91 97311 44556', address: '45, 2nd Main, Vijayanagar, Mysuru – 570017', creditLimit: 0, outstanding: 0, status: 'Active', joined: '2026-11-16', area: 'Vijayanagar', agentId: 'AG1', approval: 'Pending', notes: 'Wants 26 kg Sona Masoori weekly' },
+  { id: 'c7', code: 'CUST-000129', name: 'Udupi Grand Hotel', owner: 'Shankar Bhat', phone: '+91 99641 22110', address: 'Dhanvanthri Road, Jayalakshmipuram, Mysuru – 570012', gstin: '29LMNOP4321Q1Z8', creditLimit: 0, outstanding: 0, status: 'Active', joined: '2026-11-17', area: 'Jayalakshmipuram', agentId: 'AG2', approval: 'Pending' },
+  { id: 'c8', code: 'CUST-000130', name: 'Royal Mess', owner: 'Ashok V', phone: '+91 90190 33445', address: 'Bogadi Road, Mysuru – 570026', creditLimit: 0, outstanding: 0, status: 'Active', joined: '2026-11-12', area: 'Hunsur Road', agentId: 'AG3', approval: 'Rejected', rejectReason: 'Address could not be verified', reviewedAt: '2026-11-13T11:00:00+05:30' },
 ];
 
 export type Staff = { id: string; name: string; phone: string; role: 'godown' | 'delivery' | 'admin'; vehicle?: string };
@@ -176,7 +198,7 @@ export const SEED_ORDERS: Order[] = [
   {
     id: 'o1', orderNo: 'SO-1048', customerId: 'c1', placedAt: t('2026-11-13T10:20:00+05:30'),
     lines: [{ productId: 'sona-raw', kg: 26, qty: 4, price: 1530 }, { productId: 'basmati', kg: 10, qty: 2, price: 1255 }],
-    method: 'credit', status: 'Out for Delivery', payStatus: 'On Credit', invoiceNo: 'INV/2026-27/00212', agentId: 'a1', address: addr('c1'),
+    method: 'credit', status: 'Out for Delivery', payStatus: 'On Credit', invoiceNo: 'INV/2026-27/00212', deliveryId: 'a1', address: addr('c1'),
     timeline: [
       { status: 'Order Placed', at: t('2026-11-13T10:20:00+05:30') },
       { status: 'Processing', at: t('2026-11-13T11:05:00+05:30') },
@@ -188,7 +210,7 @@ export const SEED_ORDERS: Order[] = [
   {
     id: 'o2', orderNo: 'SO-1041', customerId: 'c1', placedAt: t('2026-11-08T09:00:00+05:30'),
     lines: [{ productId: 'rnr-steam', kg: 26, qty: 6, price: 1385 }],
-    method: 'cod', status: 'Completed', payStatus: 'Verified', invoiceNo: 'INV/2026-27/00198', agentId: 'a2', address: addr('c1'),
+    method: 'cod', status: 'Completed', payStatus: 'Verified', invoiceNo: 'INV/2026-27/00198', deliveryId: 'a2', address: addr('c1'),
     timeline: [
       { status: 'Order Placed', at: t('2026-11-08T09:00:00+05:30') },
       { status: 'Processing', at: t('2026-11-08T09:40:00+05:30') },
@@ -202,7 +224,7 @@ export const SEED_ORDERS: Order[] = [
   {
     id: 'o3', orderNo: 'SO-1033', customerId: 'c1', placedAt: t('2026-10-29T17:30:00+05:30'),
     lines: [{ productId: 'rnr-raw', kg: 10, qty: 10, price: 510 }, { productId: 'sona-steam', kg: 10, qty: 5, price: 645 }],
-    method: 'advance', status: 'Completed', payStatus: 'Paid', invoiceNo: 'INV/2026-27/00171', agentId: 'a1', address: addr('c1'),
+    method: 'advance', status: 'Completed', payStatus: 'Paid', invoiceNo: 'INV/2026-27/00171', deliveryId: 'a1', address: addr('c1'),
     timeline: [
       { status: 'Order Placed', at: t('2026-10-29T17:30:00+05:30'), note: 'Paid online · UPI' },
       { status: 'Processing', at: t('2026-10-30T09:10:00+05:30') },
@@ -234,26 +256,26 @@ export const SEED_ORDERS: Order[] = [
   {
     id: 'o7', orderNo: 'SO-1046', customerId: 'c3', placedAt: t('2026-11-13T12:00:00+05:30'),
     lines: [{ productId: 'basmati', kg: 26, qty: 3, price: 3160 }],
-    method: 'cod', status: 'Delivered', payStatus: 'Collected', invoiceNo: 'INV/2026-27/00209', agentId: 'a1', address: addr('c3'),
+    method: 'cod', status: 'Delivered', payStatus: 'Collected', invoiceNo: 'INV/2026-27/00209', deliveryId: 'a1', address: addr('c3'),
     timeline: [{ status: 'Order Placed', at: t('2026-11-13T12:00:00+05:30') }, { status: 'Delivered', at: t('2026-11-13T17:30:00+05:30'), note: '₹9,480 collected in cash' }],
     proof: { received: 9480, mode: 'Cash', at: t('2026-11-13T17:30:00+05:30') },
   },
   {
     id: 'o8', orderNo: 'SO-1051', customerId: 'c2', placedAt: t('2026-11-14T09:10:00+05:30'),
     lines: [{ productId: 'sona-steam', kg: 26, qty: 10, price: 1630 }],
-    method: 'cod', status: 'Assigned for Delivery', payStatus: 'Unpaid', invoiceNo: 'INV/2026-27/00213', agentId: 'a1', address: addr('c2'),
+    method: 'cod', status: 'Assigned for Delivery', payStatus: 'Unpaid', invoiceNo: 'INV/2026-27/00213', deliveryId: 'a1', address: addr('c2'),
     timeline: [{ status: 'Order Placed', at: t('2026-11-14T09:10:00+05:30') }, { status: 'Processing', at: t('2026-11-14T09:20:00+05:30') }, { status: 'Packed', at: t('2026-11-14T10:00:00+05:30') }, { status: 'Assigned for Delivery', at: t('2026-11-14T10:05:00+05:30') }],
   },
   {
     id: 'o9', orderNo: 'SO-1052', customerId: 'c3', placedAt: t('2026-11-15T17:40:00+05:30'),
     lines: [{ productId: 'rnr-steam', kg: 26, qty: 5, price: 1385 }],
-    method: 'advance', status: 'Assigned for Delivery', payStatus: 'Paid', invoiceNo: 'INV/2026-27/00214', agentId: 'a1', address: addr('c3'),
+    method: 'advance', status: 'Assigned for Delivery', payStatus: 'Paid', invoiceNo: 'INV/2026-27/00214', deliveryId: 'a1', address: addr('c3'),
     timeline: [{ status: 'Order Placed', at: t('2026-11-15T17:40:00+05:30'), note: 'Paid online · UPI' }, { status: 'Processing', at: t('2026-11-16T08:30:00+05:30') }, { status: 'Packed', at: t('2026-11-16T09:15:00+05:30') }, { status: 'Assigned for Delivery', at: t('2026-11-16T09:30:00+05:30') }],
   },
   {
     id: 'o10', orderNo: 'SO-1053', customerId: 'c4', placedAt: t('2026-11-15T19:05:00+05:30'),
     lines: [{ productId: 'sona-raw', kg: 26, qty: 6, price: 1530 }, { productId: 'rnr-raw', kg: 10, qty: 4, price: 510 }],
-    method: 'cod', status: 'Assigned for Delivery', payStatus: 'Unpaid', invoiceNo: 'INV/2026-27/00215', agentId: 'a1', address: addr('c4'),
+    method: 'cod', status: 'Assigned for Delivery', payStatus: 'Unpaid', invoiceNo: 'INV/2026-27/00215', deliveryId: 'a1', address: addr('c4'),
     timeline: [{ status: 'Order Placed', at: t('2026-11-15T19:05:00+05:30') }, { status: 'Processing', at: t('2026-11-16T08:40:00+05:30') }, { status: 'Packed', at: t('2026-11-16T09:20:00+05:30') }, { status: 'Assigned for Delivery', at: t('2026-11-16T09:30:00+05:30') }],
   },
 ];
@@ -274,10 +296,10 @@ export const SEED_LEDGER: LedgerEntry[] = [
   { id: 'l4', customerId: 'c1', type: 'Repayment', ref: 'PAY-3240', amount: -10000, balance: 12300, at: t('2026-10-15T10:00:00+05:30') },
 ];
 
-export type CashSubmission = { id: string; agentId: string; date: string; orders: string[]; declared: number; verified?: number; status: 'Submitted' | 'Verified' | 'Mismatch' };
+export type CashSubmission = { id: string; deliveryId: string; date: string; orders: string[]; declared: number; verified?: number; status: 'Submitted' | 'Verified' | 'Mismatch' };
 export const SEED_CASH: CashSubmission[] = [
-  { id: 'cs1', agentId: 'a2', date: t('2026-11-08T19:00:00+05:30'), orders: ['SO-1041'], declared: 8310, verified: 8310, status: 'Verified' },
-  { id: 'cs2', agentId: 'a1', date: t('2026-11-12T19:10:00+05:30'), orders: ['SO-1039', 'SO-1040'], declared: 21450, verified: 21250, status: 'Mismatch' },
+  { id: 'cs1', deliveryId: 'a2', date: t('2026-11-08T19:00:00+05:30'), orders: ['SO-1041'], declared: 8310, verified: 8310, status: 'Verified' },
+  { id: 'cs2', deliveryId: 'a1', date: t('2026-11-12T19:10:00+05:30'), orders: ['SO-1039', 'SO-1040'], declared: 21450, verified: 21250, status: 'Mismatch' },
 ];
 
 export const BANNERS = [

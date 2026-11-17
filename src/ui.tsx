@@ -115,8 +115,10 @@ const STATUS_COLORS: Record<string, Tone> = {
   Delivered: DONE, Completed: DONE, Paid: DONE, Verified: DONE, Settled: DONE, Received: DONE, Active: DONE,
   Cancelled: OFF, Rejected: OFF, Refunded: OFF, Blocked: OFF, Inactive: OFF,
 };
-export const Badge = ({ label, style }: { label: OrderStatus | string; style?: StyleProp<ViewStyle> }) => {
-  const [bg, fg, border] = STATUS_COLORS[label] ?? SAND;
+const TONES = { sand: SAND, gold: GOLD, done: DONE, off: OFF };
+export const APPROVAL_TONE = { Pending: 'gold', Approved: 'done', Rejected: 'off' } as const;
+export const Badge = ({ label, style, tone }: { label: OrderStatus | string; style?: StyleProp<ViewStyle>; tone?: keyof typeof TONES }) => {
+  const [bg, fg, border] = tone ? TONES[tone] : STATUS_COLORS[label] ?? SAND;
   return (
     <View style={[{ backgroundColor: bg, paddingHorizontal: 10, paddingVertical: 4, borderRadius: R.pill, alignSelf: 'flex-start', borderWidth: border ? 1 : 0, borderColor: border }, style]}>
       <Text style={{ fontFamily: F.label, fontSize: 11.5, color: fg, letterSpacing: 0.3 }}>{label}</Text>

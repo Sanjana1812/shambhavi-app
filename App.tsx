@@ -22,7 +22,9 @@ import { Welcome, Login, Otp, Soon } from './src/screens/auth';
 import { Home, Products, Cart, Checkout, OrderPlaced, ShopHeader } from './src/screens/shop';
 import { ProductDetail } from './src/screens/product';
 import { Orders, OrderDetail, Invoice } from './src/screens/orders';
-import { AgentHeader, AgentToday, AgentDelivery, AgentDeliver, AgentDelivered, AgentCash, AgentProfile } from './src/screens/delivery';
+import { RoleHeader, DeliveryToday, DeliveryDetail, DeliveryConfirm, DeliveryDone, DeliveryCash, DeliveryProfile } from './src/screens/delivery';
+import { AgentHome, AgentCustomers, AgentCustomer, AddCustomer, CustomerAdded, AgentProfile } from './src/screens/agent';
+import { AdminDashboard, AdminCustomers, AdminCustomer, AdminAgents, AgentForm, AdminMore } from './src/screens/admin';
 import { Account, Dues, Payments, Invoices, Notifications, PayDues, Gateway } from './src/screens/account';
 
 const Stack = createNativeStackNavigator();
@@ -47,6 +49,12 @@ const TAB_ICONS: Record<string, [keyof typeof Ionicons.glyphMap, keyof typeof Io
   Today: ['bicycle', 'bicycle-outline'],
   Cash: ['wallet', 'wallet-outline'],
   Profile: ['person', 'person-outline'],
+  AgentHome: ['home', 'home-outline'],
+  Customers: ['people', 'people-outline'],
+  Me: ['person', 'person-outline'],
+  Dashboard: ['grid', 'grid-outline'],
+  Agents: ['id-card', 'id-card-outline'],
+  More: ['menu', 'menu-outline'],
 };
 
 function CustomerTabs() {
@@ -76,12 +84,33 @@ const tabBar = (route: any) => ({
   tabBarIcon: ({ focused, color }: any) => <Ionicons name={TAB_ICONS[route.name][focused ? 0 : 1]} size={22} color={color} />,
 });
 
+function DeliveryTabs() {
+  return (
+    <Tab.Navigator screenOptions={({ route }) => ({ header: () => <RoleHeader />, ...tabBar(route) })}>
+      <Tab.Screen name="Today" component={DeliveryToday} />
+      <Tab.Screen name="Cash" component={DeliveryCash} />
+      <Tab.Screen name="Profile" component={DeliveryProfile} />
+    </Tab.Navigator>
+  );
+}
+
 function AgentTabs() {
   return (
-    <Tab.Navigator screenOptions={({ route }) => ({ header: () => <AgentHeader />, ...tabBar(route) })}>
-      <Tab.Screen name="Today" component={AgentToday} />
-      <Tab.Screen name="Cash" component={AgentCash} />
-      <Tab.Screen name="Profile" component={AgentProfile} />
+    <Tab.Navigator screenOptions={({ route }) => ({ header: () => <RoleHeader tag="AGENT" icon="id-card" />, ...tabBar(route) })}>
+      <Tab.Screen name="AgentHome" component={AgentHome} options={{ title: 'Home' }} />
+      <Tab.Screen name="Customers" component={AgentCustomers} />
+      <Tab.Screen name="Me" component={AgentProfile} options={{ title: 'Profile' }} />
+    </Tab.Navigator>
+  );
+}
+
+function AdminTabs() {
+  return (
+    <Tab.Navigator screenOptions={({ route }) => ({ header: () => <RoleHeader tag="ADMIN" icon="shield-checkmark" />, ...tabBar(route) })}>
+      <Tab.Screen name="Dashboard" component={AdminDashboard} />
+      <Tab.Screen name="Customers" component={AdminCustomers} />
+      <Tab.Screen name="Agents" component={AdminAgents} />
+      <Tab.Screen name="More" component={AdminMore} />
     </Tab.Navigator>
   );
 }
@@ -117,13 +146,30 @@ function Root() {
   if (role === 'delivery')
     return (
       <Stack.Navigator screenOptions={stackHeader}>
-        <Stack.Screen name="AgentTabs" component={AgentTabs} options={{ headerShown: false }} />
-        <Stack.Screen name="Delivery" component={AgentDelivery} options={{ title: 'Delivery' }} />
-        <Stack.Screen name="Deliver" component={AgentDeliver} options={{ title: 'Mark delivered' }} />
-        <Stack.Screen name="Delivered" component={AgentDelivered} options={{ headerShown: false, gestureEnabled: false }} />
+        <Stack.Screen name="DeliveryTabs" component={DeliveryTabs} options={{ headerShown: false }} />
+        <Stack.Screen name="Delivery" component={DeliveryDetail} options={{ title: 'Delivery' }} />
+        <Stack.Screen name="Deliver" component={DeliveryConfirm} options={{ title: 'Mark delivered' }} />
+        <Stack.Screen name="Delivered" component={DeliveryDone} options={{ headerShown: false, gestureEnabled: false }} />
       </Stack.Navigator>
     );
-  const titles = { godown: 'Godown in-charge', delivery: 'Delivery agent', admin: 'Admin' } as const;
+  if (role === 'agent')
+    return (
+      <Stack.Navigator screenOptions={stackHeader}>
+        <Stack.Screen name="AgentTabs" component={AgentTabs} options={{ headerShown: false }} />
+        <Stack.Screen name="AddCustomer" component={AddCustomer} options={{ title: 'Add customer' }} />
+        <Stack.Screen name="CustomerAdded" component={CustomerAdded} options={{ headerShown: false, gestureEnabled: false }} />
+        <Stack.Screen name="AgentCustomer" component={AgentCustomer} options={{ title: 'Customer' }} />
+      </Stack.Navigator>
+    );
+  if (role === 'admin')
+    return (
+      <Stack.Navigator screenOptions={stackHeader}>
+        <Stack.Screen name="AdminTabs" component={AdminTabs} options={{ headerShown: false }} />
+        <Stack.Screen name="AdminCustomer" component={AdminCustomer} options={{ title: 'Review customer' }} />
+        <Stack.Screen name="AgentForm" component={AgentForm} options={{ title: 'Agent' }} />
+      </Stack.Navigator>
+    );
+  const titles: Record<string, string> = { godown: 'Godown in-charge' };
   const RoleSoon = () => <Soon title={titles[role]} />;
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>

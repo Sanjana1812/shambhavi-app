@@ -89,7 +89,7 @@ export function OrderDetail({ navigation, route }: any) {
   const o = useStore(s => s.orders.find(x => x.id === route.params.id))!;
   const cancel = useStore(s => s.cancelOrder);
   const [confirm, setConfirm] = useState(false);
-  const agent = STAFF.find(a => a.id === o.agentId);
+  const agent = STAFF.find(a => a.id === o.deliveryId);
   const total = orderTotal(o);
   const canCancel = ['Order Placed', 'Pending Approval', 'Approved', 'Processing'].includes(o.status);
   const special = ['Pending Approval', 'Rejected', 'Cancelled'].includes(o.status);
@@ -123,7 +123,7 @@ export function OrderDetail({ navigation, route }: any) {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={{ fontFamily: F.bodySemi, fontSize: 14.5, color: C.ink }}>{agent.name}</Text>
-              <Small>Delivery agent · {agent.vehicle}</Small>
+              <Small>Delivery · {agent.vehicle}</Small>
             </View>
             <Pressable style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: C.maroon, alignItems: 'center', justifyContent: 'center' }}>
               <Ionicons name="call" size={18} color={C.goldSoft} />
