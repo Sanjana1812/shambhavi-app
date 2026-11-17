@@ -69,7 +69,7 @@ export function AdminPayments({ navigation }: any) {
           <View style={{ flex: 1, padding: 18 }}>
             <Text style={{ fontFamily: F.label, fontSize: 10.5, letterSpacing: 1.6, color: C.goldSoft }}>TOTAL DUES</Text>
             <Text style={{ fontFamily: F.price, fontSize: 24, color: C.onDark, marginTop: 4 }} numberOfLines={1} adjustsFontSizeToFit>{rupee(total)}</Text>
-            <Text style={{ fontFamily: F.body, fontSize: 12, color: C.onDarkMute }}>{dues.length} customers</Text>
+            <Text style={{ fontFamily: F.body, fontSize: 12, color: C.onDarkMute }}>{dues.length} {dues.length === 1 ? "customer" : "customers"}</Text>
           </View>
           <View style={{ flex: 1, padding: 18, borderLeftWidth: 1, borderColor: 'rgba(232,201,122,.2)' }}>
             <Text style={{ fontFamily: F.label, fontSize: 10.5, letterSpacing: 1.6, color: C.goldSoft }}>RECEIVED · 7 DAYS</Text>
@@ -131,11 +131,14 @@ export function AdminPayments({ navigation }: any) {
 
 /* ---------- Cash from delivery ---------- */
 export function AdminCash() {
-  const { cash, orders, customers } = useStore();
-  const [tab, setTab] = useState<'check' | 'done'>(cash.some(c => c.status === 'Submitted') ? 'check' : 'done');
+  const { cash, orders, customers, resolveCash, markRecovered } = useStore();
+  // Needs action: not counted yet, or short and not settled.
+  const open = (c: CashSubmission) => c.status === 'Submitted' || (c.status === 'Mismatch' && (c.verified ?? 0) < c.declared && (!c.resolution || (c.resolution === 'Recover' && !c.recovered)));
+  const [tab, setTab] = useState<'check' | 'done'>(cash.some(open) ? 'check' : 'done');
   const [count, setCount] = useState<CashSubmission | undefined>();
-  const list = cash.filter(c => (tab === 'check' ? c.status === 'Submitted' : c.status !== 'Submitted')).sort((a, b) => b.date.localeCompare(a.date));
+  const list = cash.filter(c => (tab === 'check' ? open(c) : !open(c))).sort((a, b) => b.date.localeCompare(a.date));
   const toCheck = cash.filter(c => c.status === 'Submitted');
+  const openCount = cash.filter(open).length;
   const name = (no: string) => customers.find(c => c.id === orders.find(o => o.orderNo === no)?.customerId)?.name ?? no;
   return (
     <Screen>
@@ -145,7 +148,7 @@ export function AdminCash() {
         <Text style={{ fontFamily: F.body, fontSize: 12.5, color: C.onDarkMute }}>{toCheck.length ? `${toCheck.length} hand-over${toCheck.length > 1 ? 's' : ''} from delivery staff` : 'Nothing to count right now'}</Text>
       </MaroonCard>
       <View style={{ marginTop: 14 }}>
-        <SimpleTabs value={tab} onChange={setTab} tabs={[{ k: 'check', l: 'To count', n: toCheck.length }, { k: 'done', l: 'Checked', n: cash.length - toCheck.length }]} />
+        <SimpleTabs value={tab} onChange={setTab} tabs={[{ k: 'check', l: 'To do', n: openCount }, { k: 'done', l: 'Settled', n: cash.length - openCount }]} />
       </View>
       <View style={{ height: 16 }} />
       {list.length === 0 ? <Empty icon={tab === 'check' ? 'checkmark-done-outline' : 'cash-outline'} title={tab === 'check' ? 'No cash to count' : 'Nothing checked yet'} sub={tab === 'check' ? 'When delivery staff hand over cash, it shows up here.' : undefined} /> : list.map(s => {
@@ -177,6 +180,19 @@ export function AdminCash() {
             ) : null}
             <Small style={{ marginTop: 10 }} numberOfLines={2}>{s.orders.map(name).join(', ')}</Small>
             {s.status === 'Submitted' ? <Btn title="Count and confirm" icon="calculator-outline" small full style={{ marginTop: 12 }} onPress={() => setCount(s)} /> : null}
+            {s.status === 'Mismatch' && !s.resolution && (s.verified ?? 0) < s.declared ? (
+              <>
+                <Small style={{ marginTop: 12, marginBottom: 8 }}>What should happen to the {rupee(s.declared - (s.verified ?? 0))} short?</Small>
+                <Row gap={10}>
+                  <Btn title="Write off" variant="outline" small style={{ flex: 1 }} onPress={() => resolveCash(s.id, 'Write off')} />
+                  <Btn title={`${d?.name ?? 'Delivery'} pays it`} small style={{ flex: 1.3 }} onPress={() => resolveCash(s.id, 'Recover')} />
+                </Row>
+              </>
+            ) : null}
+            {s.resolution === 'Recover' ? (
+              s.recovered ? <Small style={{ marginTop: 10 }}>Difference paid back. Settled.</Small>
+                : <Btn title={`Mark ${rupee(s.declared - (s.verified ?? 0))} received from ${d?.name ?? 'delivery'}`} icon="checkmark" variant="gold" small full style={{ marginTop: 12 }} onPress={() => markRecovered(s.id)} />
+            ) : s.resolution === 'Write off' ? <Small style={{ marginTop: 10 }}>Written off.</Small> : null}
           </Card>
         );
       })}
@@ -287,9 +303,9 @@ export function AdminReports() {
 }
 
 /* ---------- Staff ---------- */
-export function AdminStaff({ navigation }: any) {
+export function AdminStaff({ navigation, route }: any) {
   const { staff, orders } = useStore();
-  const [tab, setTab] = useState<'delivery' | 'godown'>('delivery');
+  const [tab, setTab] = useState<'delivery' | 'godown'>(route.params?.tab ?? 'delivery');
   const list = staff.filter(s => s.role === tab);
   return (
     <Screen>
@@ -304,6 +320,7 @@ export function AdminStaff({ navigation }: any) {
         ]} />
       </View>
       <View style={{ height: 16 }} />
+      {list.length === 0 ? <Empty icon={tab === 'delivery' ? 'bicycle-outline' : 'cube-outline'} title={tab === 'delivery' ? 'No delivery staff yet' : 'No godown staff yet'} sub="Add them here. They log in with their mobile number." action={tab === 'delivery' ? 'Add delivery person' : 'Add godown staff'} onAction={() => navigation.navigate('StaffForm', { role: tab })} /> : null}
       {list.map(s => {
         const on = s.active !== false;
         const road = orders.filter(o => o.deliveryId === s.id && (o.status === 'Assigned for Delivery' || o.status === 'Out for Delivery')).length;
@@ -342,14 +359,19 @@ export function StaffForm({ navigation, route }: any) {
   const dup = phone.length === 10 ? staff.find(s => s.id !== existing?.id && digits10(s.phone) === phone) : undefined;
   const err = !name.trim() ? 'Enter the name' : phone.length !== 10 ? 'Enter a 10-digit mobile number' : dup ? `Number already used by ${dup.name}` : role === 'delivery' && !vehicle.trim() ? 'Enter the vehicle number' : '';
   useEffect(() => { navigation.setOptions({ title: existing ? `Edit ${existing.name}` : role === 'delivery' ? 'New delivery person' : 'New godown staff' }); }, []);
+  const { orders, sendBackUnpicked } = useStore();
+  const onRoad = existing ? orders.filter(o => o.deliveryId === existing.id && (o.status === 'Out for Delivery' || (o.status === 'Assigned for Delivery' && o.pickedUpAt))).length : 0;
+  const waiting = existing ? orders.filter(o => o.deliveryId === existing.id && o.status === 'Assigned for Delivery' && !o.pickedUpAt).length : 0;
+  const blockOff = existing && existing.active !== false && !active && onRoad > 0;
   const save = () => {
     setTried(true);
-    if (err) return;
+    if (err || blockOff) return;
+    if (existing && existing.active !== false && !active && waiting) sendBackUnpicked(existing.id);
     saveStaff({ id: existing?.id, role, name: name.trim(), phone: '+91 ' + phone.replace(/(\d{5})(\d{5})/, '$1 $2'), vehicle: role === 'delivery' ? vehicle.trim().toUpperCase() : undefined, active });
     navigation.goBack();
   };
   return (
-    <Screen footer={<Footer>{tried && err ? <Small style={{ textAlign: 'center', color: C.red, marginBottom: 8 }}>{err}</Small> : null}<Btn title={existing ? 'Save changes' : 'Add to staff'} icon="checkmark" full onPress={save} /></Footer>}>
+    <Screen footer={<Footer>{tried && err ? <Small style={{ textAlign: 'center', color: C.red, marginBottom: 8 }}>{err}</Small> : null}<Btn title={existing ? 'Save changes' : 'Add to staff'} icon="checkmark" full disabled={!!blockOff} onPress={save} /></Footer>}>
       <Card style={{ backgroundColor: C.bg2, borderColor: C.bg2, marginBottom: 20 }}>
         <KV k="Role" v={role === 'delivery' ? 'Delivery' : 'Godown'} bold />
         <Small style={{ marginTop: 6 }}>They log in from "Admin, Godown or Delivery" with this mobile number and an OTP.</Small>
@@ -370,6 +392,14 @@ export function StaffForm({ navigation, route }: any) {
           </Row>
         </Card>
       </Pressable>
+      {blockOff ? (
+        <Row gap={8} style={{ marginTop: 12, padding: 12, borderRadius: R.md, backgroundColor: C.goldSoft, alignItems: 'flex-start' }}>
+          <Ionicons name="alert-circle" size={17} color={C.maroon} />
+          <Text style={{ flex: 1, fontFamily: F.body, fontSize: 13, color: C.maroon }}>{name} has {onRoad} order{onRoad > 1 ? 's' : ''} out on the road. Wait until they're delivered, or recall them from the order screen, before deactivating.</Text>
+        </Row>
+      ) : existing && existing.active !== false && !active && waiting ? (
+        <Small style={{ marginTop: 12 }}>{waiting} order{waiting > 1 ? 's' : ''} not picked up yet will go back to the godown to be assigned again.</Small>
+      ) : null}
     </Screen>
   );
 }

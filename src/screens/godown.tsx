@@ -3,7 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { View, Text, Pressable, Image, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { C, F, R, rupee } from '../theme';
-import { Badge, Btn, Card, Chip, Divider, Empty, Eyebrow, Footer, H2, H3, KV, MaroonCard, Row, Screen, Small, bags, fmtDate } from '../ui';
+import { Badge, Btn, NextStep, Card, Chip, Divider, Empty, Eyebrow, Footer, H2, H3, KV, MaroonCard, Row, Screen, Small, bags, fmtDate } from '../ui';
 import { Order, PAY_LABEL, PRODUCTS, orderKg, orderTotal, productById } from '../data';
 import { Stage, stageOf, useStore, findStaff, deliveryStaff } from '../store';
 import { Sheet } from './delivery';
@@ -71,6 +71,12 @@ export function GodownQueue({ navigation }: any) {
     <Screen>
       <Eyebrow>{today.toUpperCase()}</Eyebrow>
       <H2 style={{ marginTop: 2 }}>Namaskara, {staff?.name ?? 'Godown'}</H2>
+      <View style={{ marginTop: 14 }}>
+        {groups.New.length ? <NextStep icon="play" title={`Start ${groups.New.length} new order${groups.New.length > 1 ? 's' : ''}`} sub="Tap Start processing, then pack the bags" onPress={() => setTab('New')} />
+          : groups.Processing.length ? <NextStep icon="cube" title={`Finish packing ${groups.Processing.length} order${groups.Processing.length > 1 ? 's' : ''}`} sub="Tick every line, then Mark packed" onPress={() => setTab('Processing')} />
+          : groups.Packed.length ? <NextStep icon="bicycle" title={`Give ${groups.Packed.length} packed order${groups.Packed.length > 1 ? 's' : ''} to delivery`} sub="Tap Assign delivery" onPress={() => setTab('Packed')} />
+          : <NextStep done icon="checkmark-done" title="No orders waiting" sub="New orders will show up here and in the bell" />}
+      </View>
       <MaroonCard style={{ marginTop: 16, padding: 0 }}>
         <Row gap={0}>
           {(['New', 'Processing', 'Packed'] as GTab[]).map((k, i) => (

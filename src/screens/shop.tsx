@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Bell } from './notify';
 import { View, Text, Image, Pressable, ScrollView, Modal, TextInput } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -6,8 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, F, R, rupee, shadow } from '../theme';
 import {
   Badge, Btn, Card, Chip, Divider, Empty, Eyebrow, Field, Footer, H1, H2, H3, IconBtn, KV, Logo,
-  MaroonCard, Ornament, P, PackSelector, ProductThumb, Row, Screen, SectionTitle, Small, Stepper, fmtDate, bags, SnapScroll,
-} from '../ui';
+  MaroonCard, Ornament, P, PackSelector, ProductThumb, Row, Screen, SectionTitle, Small, Stepper, fmtDate, bags, SnapScroll, NextStep } from '../ui';
 import {
   ART, BANNERS, PACKS, PAY_LABEL, PRODUCTS, PackSize, PaymentMethod, Product, gstRate, orderTotal, priceOf, productById,
 } from '../data';
@@ -22,7 +22,7 @@ export function ShopHeader({ navigation }: any) {
       <Row style={{ justifyContent: 'space-between' }}>
         <Logo size={25} />
         <Row gap={2}>
-          <IconBtn name="notifications-outline" onPress={() => navigation.navigate('Notifications')} badge={2} />
+          <Bell navigation={navigation} />
           <IconBtn name="bag-handle-outline" onPress={() => navigation.navigate('Cart')} badge={count || undefined} />
         </Row>
       </Row>
@@ -106,6 +106,10 @@ function Banner({ onOpen }: { onOpen: (id: string) => void }) {
   );
 }
 
+const CUST_SAYS: Record<string, string> = {
+  'Pending Approval': 'waiting for admin approval', 'Order Placed': 'received by the mill', Approved: 'approved, going to the godown',
+  Processing: 'being packed', Packed: 'packed', 'Assigned for Delivery': 'packed, delivery soon', 'Out for Delivery': 'out for delivery', Delivered: 'delivered',
+};
 export function Home({ navigation }: any) {
   const { orders, me, customers } = useStore();
   const cust = customers.find(c => c.id === me)!;
@@ -129,6 +133,12 @@ export function Home({ navigation }: any) {
             {cust.agentId ? <Text style={{ fontFamily: F.labelMed, fontSize: 11, lineHeight: 13, color: C.mute, letterSpacing: 0.6 }}>via {cust.agentId}</Text> : null}
           </View>
         </Row>
+        <View style={{ marginBottom: 14 }}>
+          {cust.outstanding > cust.creditLimit && cust.creditLimit > 0 ? <NextStep icon="wallet" title={`Pay ${rupee(cust.outstanding - cust.creditLimit)} to get back within your limit`} sub={`Total dues ${rupee(cust.outstanding)}`} action="Pay" onPress={() => navigation.navigate('PayDues')} />
+            : active.length ? <NextStep done icon="bicycle" title={`${active[0].orderNo}: ${CUST_SAYS[active[0].status] ?? active[0].status}`} sub={active.length > 1 ? `+${active.length - 1} more order${active.length > 2 ? 's' : ''} on the way` : 'Tap to track'} onPress={() => navigation.navigate('OrderDetail', { id: active[0].id })} />
+            : !orders.some(o => o.customerId === me) ? <NextStep icon="bag-handle" title="Place your first order" sub="Pick a rice, choose the bag size and quantity" action="Shop" onPress={() => navigation.navigate('Products')} />
+            : null}
+        </View>
         <Banner onOpen={open} />
 
         {active.length ? (
@@ -369,7 +379,7 @@ export function Cart({ navigation }: any) {
 /* ---------- Checkout ---------- */
 const METHODS: { m: PaymentMethod; icon: keyof typeof Ionicons.glyphMap; sub: string }[] = [
   { m: 'advance', icon: 'card-outline', sub: 'Pay now by UPI, card or netbanking' },
-  { m: 'cod', icon: 'cash-outline', sub: 'Pay the delivery agent in cash' },
+  { m: 'cod', icon: 'cash-outline', sub: 'Pay in cash or UPI when it arrives' },
   { m: 'credit', icon: 'time-outline', sub: 'Pay later on your approved credit' },
 ];
 export function Checkout({ navigation }: any) {
@@ -380,7 +390,10 @@ export function Checkout({ navigation }: any) {
   const total = cartTotal(cart);
   const avail = Math.max(0, cust.creditLimit - cust.outstanding);
   const overLimit = m === 'credit' && total > avail;
+  const methods = METHODS.filter(x => x.m !== 'credit' || cust.creditLimit > 0); // no credit option without a limit
+  const onHold = cust.status !== 'Active' || cust.approval !== 'Approved';
   const place = () => {
+    if (onHold) return;
     const o = placeOrder(m);
     setPaying(false);
     navigation.reset({ index: 1, routes: [{ name: 'Tabs' }, { name: 'OrderPlaced', params: { id: o.id } }] });
@@ -392,7 +405,9 @@ export function Checkout({ navigation }: any) {
           <Small>{PAY_LABEL[m]}</Small>
           <Text style={{ fontFamily: F.price, fontSize: 17.6, color: C.ink }}>{rupee(total)}</Text>
         </Row>
-        <Btn title={m === 'advance' ? `Pay ${rupee(total)}` : overLimit ? 'Send for approval' : 'Place order'} icon={m === 'advance' ? 'lock-closed' : 'checkmark'} onPress={() => (m === 'advance' ? setPaying(true) : place())} />
+        {onHold ? <Small style={{ textAlign: 'center', color: C.red, marginBottom: 8 }}>Your account is on hold. Please call the mill.</Small> : null}
+        <Btn title={m === 'advance' ? `Pay ${rupee(total)}` : overLimit ? 'Send for approval' : 'Place order'} icon={m === 'advance' ? 'lock-closed' : 'checkmark'} disabled={onHold}
+          onPress={() => (m === 'advance' ? navigation.navigate('Gateway', { amount: total, purpose: 'order' }) : place())} />
       </Footer>
     }>
       <Text style={{ fontFamily: F.label, fontSize: 11, color: C.gold, letterSpacing: 2, marginBottom: 8 }}>DELIVER TO</Text>
@@ -410,7 +425,7 @@ export function Checkout({ navigation }: any) {
 
       <Text style={{ fontFamily: F.label, fontSize: 11, color: C.gold, letterSpacing: 2, marginBottom: 8 }}>PAYMENT METHOD</Text>
       <View style={{ gap: 10 }}>
-        {METHODS.map(x => {
+        {methods.map(x => {
           const on = m === x.m;
           return (
             <Pressable key={x.m} onPress={() => setM(x.m)} style={{ flexDirection: 'row', gap: 12, alignItems: 'center', padding: 16, borderRadius: R.lg, borderWidth: 1.5, borderColor: on ? C.maroon : C.line, backgroundColor: on ? C.card : C.cream }}>
@@ -443,7 +458,6 @@ export function Checkout({ navigation }: any) {
         <KV k="Total" v={rupee(total)} bold />
       </Card>
 
-      {paying ? <PaySheet amount={total} onClose={() => setPaying(false)} onPaid={place} /> : null}
     </Screen>
   );
 }

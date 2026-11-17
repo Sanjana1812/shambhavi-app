@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { C, F, R } from '../theme';
-import { APPROVAL_TONE, Badge, Btn, Card, Chip, Divider, Empty, Eyebrow, Field, Footer, H2, H3, KV, MaroonCard, Ornament, P, Row, Screen, Small, fmtDate } from '../ui';
+import { APPROVAL_TONE, Badge, NextStep, Btn, Card, Chip, Divider, Empty, Eyebrow, Field, Footer, H2, H3, KV, MaroonCard, Ornament, P, Row, Screen, Small, fmtDate } from '../ui';
 import { AREAS, Customer, digits10 } from '../data';
 import { useStore } from '../store';
 
@@ -68,6 +68,13 @@ export function AgentHome({ navigation }: any) {
         </View>
         <Small>{a.area}</Small>
       </Row>
+      <View style={{ marginTop: 16 }}>
+        {mine.length === 0 ? <NextStep icon="person-add" title="Add your first customer" sub="Visit a shop and fill in their details" action="Add" onPress={() => navigation.navigate('AddCustomer')} />
+          : n('Rejected') && mine.some(c => c.approval === 'Rejected' && c.reviewedAt && Date.now() - new Date(c.reviewedAt).getTime() < 7 * 864e5)
+            ? <NextStep icon="alert-circle" title={`${n('Rejected')} customer${n('Rejected') > 1 ? 's' : ''} not approved`} sub="See the reason and talk to the shop" action="See" onPress={() => open('Rejected')} />
+          : n('Pending') ? <NextStep done icon="time" title={`${n('Pending')} waiting for admin approval`} sub="You'll get a notification when the admin decides" onPress={() => open('Pending')} />
+          : <NextStep done icon="checkmark-done" title="All your customers are approved" sub="Add more shops anytime" />}
+      </View>
 
       <MaroonCard style={{ marginTop: 18, padding: 20 }}>
         <Text style={{ fontFamily: F.label, fontSize: 11, letterSpacing: 2, color: C.goldSoft }}>NEW SHOP?</Text>

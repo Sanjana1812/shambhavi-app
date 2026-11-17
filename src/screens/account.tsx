@@ -7,9 +7,11 @@ import { C, F, R, rupee } from '../theme';
 import { Badge, Btn, Card, Chip, Divider, Empty, Eyebrow, Field, Footer, H1, H2, H3, KV, MaroonCard, Ornament, P, Row, Screen, Small, fmtDate } from '../ui';
 import { ART, PAY_LABEL, digits10 } from '../data';
 import { useStore } from '../store';
+import { Sheet } from './delivery';
 
 export function Account({ navigation }: any) {
-  const { customers, me, logout, orders, agents } = useStore();
+  const { customers, me, logout, orders, agents, requestDeletion } = useStore();
+  const [del, setDel] = useState(false);
   const c = customers.find(x => x.id === me)!;
   const agent = agents.find(a => a.id === c.agentId);
   const agentOk = !!agent?.active;
@@ -20,7 +22,7 @@ export function Account({ navigation }: any) {
     { icon: 'wallet-outline', label: 'Dues & credit', sub: `${rupee(c.outstanding)} outstanding`, to: 'Dues' },
     { icon: 'swap-vertical-outline', label: 'Payment history', sub: 'All payments and repayments', to: 'Payments' },
     { icon: 'document-text-outline', label: 'Invoices', sub: `${orders.filter(o => o.customerId === me && o.invoiceNo).length} invoices`, to: 'Invoices' },
-    { icon: 'location-outline', label: 'Delivery addresses', sub: '1 saved address' },
+    { icon: 'location-outline', label: 'Delivery address', sub: `${c.address}. To change it, ask your agent.` },
     { icon: 'notifications-outline', label: 'Notifications', sub: 'Order and payment alerts', to: 'Notifications' },
     { icon: 'help-buoy-outline', label: 'Help & support', sub: agentOk ? `Call your agent, ${agent!.name.split(' ')[0]} (${agent!.id}), or the mill` : 'Call or WhatsApp the mill', tel: agentOk ? agent!.phone : MILL },
   ];
@@ -92,33 +94,47 @@ export function Account({ navigation }: any) {
 
       <Card style={{ marginTop: 14, paddingVertical: 4 }}>
         {items.map((it, k) => (
-          <Pressable key={it.label} onPress={() => (it.to ? navigation.navigate(it.to) : it.tel ? call(it.tel) : undefined)}>
+          <Pressable key={it.label} disabled={!it.to && !it.tel} onPress={() => (it.to ? navigation.navigate(it.to) : it.tel ? call(it.tel) : undefined)}>
             <Row gap={14} style={{ paddingVertical: 13, borderBottomWidth: k < items.length - 1 ? 1 : 0, borderColor: C.line }}>
               <Ionicons name={it.icon} size={21} color={C.gold} />
               <View style={{ flex: 1 }}>
                 <Text style={{ fontFamily: F.bodyMed, fontSize: 14.5, color: C.ink }}>{it.label}</Text>
                 <Small>{it.sub}</Small>
               </View>
-              <Ionicons name="chevron-forward" size={18} color={C.mute} />
+              {it.to || it.tel ? <Ionicons name="chevron-forward" size={18} color={C.mute} /> : null}
             </Row>
           </Pressable>
         ))}
       </Card>
       <Btn title="Log out" variant="outline" icon="log-out-outline" onPress={logout} style={{ marginTop: 18 }} />
-      <Pressable style={{ alignSelf: 'center', marginTop: 14 }}><Small style={{ color: C.red }}>Delete my account</Small></Pressable>
+      {c.deleteRequestedAt
+        ? <Small style={{ textAlign: 'center', marginTop: 14 }}>Account deletion requested on {fmtDate(c.deleteRequestedAt, false)}. The mill will contact you.</Small>
+        : <Pressable onPress={() => setDel(true)} style={{ alignSelf: 'center', marginTop: 14 }}><Small style={{ color: C.red }}>Delete my account</Small></Pressable>}
+      <Sheet open={del} onClose={() => setDel(false)}>
+        <H3>Delete your account?</H3>
+        <Small style={{ marginTop: 4, marginBottom: 6 }}>We'll send your request to the mill. {c.outstanding ? `You still owe ${rupee(c.outstanding)}, which must be paid first. ` : ''}After that, your account and data are removed.</Small>
+        <Btn title="Send delete request" variant="danger" full style={{ marginTop: 14 }} onPress={() => { requestDeletion(); setDel(false); }} />
+        <Btn title="Keep my account" variant="ghost" full style={{ marginTop: 6 }} onPress={() => setDel(false)} />
+      </Sheet>
       <Small style={{ textAlign: 'center', marginTop: 16 }}>Shambhavi · version 1.0.0</Small>
     </Screen>
   );
 }
 
 export function Dues({ navigation }: any) {
-  const { customers, me, ledger } = useStore();
+  const { customers, me, ledger, requestCredit, creditRequests } = useStore();
   const c = customers.find(x => x.id === me)!;
+  const pendingReq = creditRequests.find(r => r.customerId === me && r.status === 'Pending');
   const [sheet, setSheet] = useState<'none' | 'limit'>('none');
   const [done, setDone] = useState('');
   const [limit, setLimit] = useState('');
+  const [reason, setReason] = useState('');
   const reasonRef = useRef<any>(null);
-  const request = () => { if (!Number(limit)) return; setSheet('none'); setLimit(''); setDone('Credit request sent to admin.'); };
+  const request = () => {
+    if (!Number(limit)) return;
+    requestCredit(Number(limit), reason.trim() || undefined);
+    setSheet('none'); setLimit(''); setReason(''); setDone('Credit request sent to admin. You will get a notification when they decide.');
+  };
   return (
     <Screen>
       <MaroonCard style={{ padding: 22, alignItems: 'center' }}>
@@ -127,8 +143,8 @@ export function Dues({ navigation }: any) {
         <Text style={{ fontFamily: F.body, fontSize: 12.5, color: C.onDarkMute }}>Credit limit {rupee(c.creditLimit)} · Available {rupee(Math.max(0, c.creditLimit - c.outstanding))}</Text>
         <Row gap={10} style={{ marginTop: 16 }}>
           <Btn small variant="gold" title="Pay dues" icon="card-outline" disabled={!c.outstanding} onPress={() => navigation.navigate('PayDues')} />
-          <Pressable onPress={() => setSheet(sheet === 'limit' ? 'none' : 'limit')} style={{ height: 38, paddingHorizontal: 16, borderRadius: R.pill, borderWidth: 1, borderColor: C.goldSoft, justifyContent: 'center' }}>
-            <Text style={{ fontFamily: F.bodyMed, fontSize: 13, color: C.onDark }}>Request more credit</Text>
+          <Pressable disabled={!!pendingReq} onPress={() => setSheet(sheet === 'limit' ? 'none' : 'limit')} style={{ height: 38, paddingHorizontal: 16, borderRadius: R.pill, borderWidth: 1, borderColor: C.goldSoft, justifyContent: 'center' }}>
+            <Text style={{ fontFamily: F.bodyMed, fontSize: 13, color: C.onDark }}>{pendingReq ? `Asked for ${rupee(pendingReq.amount)}` : 'Request more credit'}</Text>
           </Pressable>
         </Row>
       </MaroonCard>
@@ -138,7 +154,7 @@ export function Dues({ navigation }: any) {
           <H3>Request a higher limit</H3>
           <Small style={{ marginBottom: 12 }}>The admin will review and reply in the app.</Small>
           <Field label="New limit you need" prefix="₹" keyboardType="number-pad" placeholder="75,000" autoFocus value={limit} onChangeText={setLimit} returnKeyType="next" enterKeyHint="next" onSubmitEditing={() => reasonRef.current?.focus()} />
-          <Field label="Reason (optional)" placeholder="e.g. festival season stock" inputRef={reasonRef} returnKeyType="send" enterKeyHint="send" onSubmitEditing={request} />
+          <Field label="Reason (optional)" placeholder="e.g. festival season stock" inputRef={reasonRef} value={reason} onChangeText={setReason} returnKeyType="send" enterKeyHint="send" onSubmitEditing={request} />
           <Btn title="Send request" disabled={!Number(limit)} onPress={request} />
         </Card>
       ) : null}
@@ -324,6 +340,7 @@ export function PayDues({ navigation }: any) {
 export function Gateway({ navigation, route }: any) {
   const { amount, purpose } = route.params as { amount: number; purpose: PaymentPurpose };
   const me = useStore(s => s.me);
+  const placeOrder = useStore(s => s.placeOrder);
   const ins = useSafeAreaInsets();
   const [state, setState] = useState<'connecting' | 'error'>('connecting');
   const [msg, setMsg] = useState('');
@@ -333,7 +350,11 @@ export function Gateway({ navigation, route }: any) {
   const run = async () => {
     setState('connecting');
     const r = await startPayment({ amount, purpose, customerId: me });
-    if (r.ok) navigation.replace('Dues');
+    if (r.ok && purpose === 'order') {
+      // The order is only created after the payment is confirmed.
+      const o = placeOrder('advance', r.paymentId);
+      navigation.reset({ index: 1, routes: [{ name: 'Tabs' }, { name: 'OrderPlaced', params: { id: o.id } }] });
+    } else if (r.ok) navigation.replace('Dues');
     else { setMsg(r.message); setState('error'); }
   };
   useEffect(() => {
@@ -367,7 +388,7 @@ export function Gateway({ navigation, route }: any) {
       {state === 'error' ? (
         <>
           <Btn title="Try again" icon="refresh" onPress={run} />
-          <Btn title="Back to dues" variant="ghost" onPress={() => navigation.goBack()} style={{ marginTop: 6 }} />
+          <Btn title={purpose === 'order' ? 'Choose another way to pay' : 'Back to dues'} variant="ghost" onPress={() => navigation.goBack()} style={{ marginTop: 6 }} />
         </>
       ) : (
         <Row gap={6} style={{ justifyContent: 'center' }}>

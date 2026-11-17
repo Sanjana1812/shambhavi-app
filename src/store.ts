@@ -2,10 +2,12 @@
 import { create } from 'zustand';
 import {
   CUSTOMERS, Customer, AGENTS, Agent, digits10, Order, OrderStatus, PackSize, PaymentMethod, SEED_CASH, SEED_LEDGER,
-  SEED_ORDERS, SEED_PAYMENTS, CashSubmission, LedgerEntry, Payment, productById, priceOf, orderTotal, DeliveryProof, STAFF, Staff,
+  SEED_ORDERS, SEED_PAYMENTS, CashSubmission, LedgerEntry, Payment, productById, priceOf, orderTotal, DeliveryProof, STAFF, Staff, PAY_LABEL,
 } from './data';
 
 export type Role = 'customer' | 'agent' | 'godown' | 'delivery' | 'admin';
+export type Note = { id: string; to: Role; toId?: string; title: string; body: string; at: string; read: boolean; icon: string; link?: { screen: string; params?: any } };
+export type CreditRequest = { id: string; customerId: string; amount: number; reason?: string; at: string; status: 'Pending' | 'Approved' | 'Declined' };
 export type CartLine = { productId: string; kg: PackSize; qty: number };
 
 type State = {
@@ -20,6 +22,8 @@ type State = {
   agents: Agent[];
   staff: Staff[];
   cash: CashSubmission[];
+  notes: Note[];
+  creditRequests: CreditRequest[];
   toast: { id: number; productId: string; kg: PackSize; qty: number } | null;
   hideToast: () => void;
   login: (role: Role, phone: string, id?: string) => void;
@@ -27,7 +31,7 @@ type State = {
   addToCart: (productId: string, kg: PackSize, qty?: number) => void;
   setQty: (productId: string, kg: PackSize, qty: number) => void;
   clearCart: () => void;
-  placeOrder: (method: PaymentMethod) => Order;
+  placeOrder: (method: PaymentMethod, paymentRef?: string) => Order;
   advance: (orderId: string, status: OrderStatus, patch?: Partial<Order>, note?: string) => void;
   cancelOrder: (orderId: string) => void;
   // Delivery
@@ -54,17 +58,27 @@ type State = {
   recordPayment: (customerId: string, amount: number, mode: string, ref?: string) => void;
   verifyCash: (submissionId: string, counted: number) => void;
   saveStaff: (st: Omit<Staff, 'id'> & { id?: string }) => Staff;
+  // Loophole fixes and extras
+  recallToGodown: (id: string, reason: string) => void;
+  sendBackUnpicked: (deliveryId: string) => number;
+  resolveCash: (id: string, how: 'Recover' | 'Write off') => void;
+  markRecovered: (id: string) => void;
+  requestCredit: (amount: number, reason?: string) => void;
+  resolveCredit: (id: string, approve: boolean) => void;
+  requestDeletion: () => void;
+  readNote: (id: string) => void;
+  readAll: () => void;
 };
 export type NewCustomer = Pick<Customer, 'name' | 'owner' | 'phone' | 'address' | 'area' | 'gstin' | 'notes'>;
 
-let seq = 1060;
-let inv = 220;
+let seq = 1001;
+let inv = 1;
 const now = () => new Date().toISOString();
 
 export const useStore = create<State>((set, get) => ({
   role: null,
   phone: '',
-  me: 'c1',
+  me: '',
   cart: [],
   orders: SEED_ORDERS,
   payments: SEED_PAYMENTS,
@@ -73,15 +87,16 @@ export const useStore = create<State>((set, get) => ({
   agents: AGENTS,
   staff: STAFF.map(s => ({ ...s, active: true })),
   cash: SEED_CASH,
+  notes: [],
+  creditRequests: [],
   toast: null,
   hideToast: () => set({ toast: null }),
 
   login: (role, phone, id) =>
     set(s => ({
       role, phone,
-      me: id ?? (role === 'customer' ? s.customers.find(c => digits10(c.phone) === digits10(phone))?.id ?? 'c1'
-        : s.staff.find(x => x.role === role && x.active !== false && digits10(x.phone) === digits10(phone))?.id
-          ?? (role === 'delivery' ? 'a1' : role === 'godown' ? 's1' : 'ad')),
+      me: id ?? (role === 'customer' ? s.customers.find(c => digits10(c.phone) === digits10(phone))?.id ?? ''
+        : s.staff.find(x => x.role === role && x.active !== false && digits10(x.phone) === digits10(phone))?.id ?? ''),
     })),
   logout: () => set({ role: null, cart: [] }),
 
@@ -100,7 +115,7 @@ export const useStore = create<State>((set, get) => ({
     })),
   clearCart: () => set({ cart: [] }),
 
-  placeOrder: method => {
+  placeOrder: (method, paymentRef) => {
     const s = get();
     const cust = s.customers.find(c => c.id === s.me)!;
     const lines = s.cart.map(l => ({ ...l, price: priceOf(productById(l.productId), l.kg) }));
@@ -113,12 +128,26 @@ export const useStore = create<State>((set, get) => ({
       payStatus: method === 'advance' ? 'Paid' : method === 'credit' ? 'On Credit' : 'Unpaid',
       address: cust.address,
       timeline: [
-        { status: 'Order Placed', at, note: method === 'advance' ? 'Paid online · UPI (test)' : undefined },
+        { status: 'Order Placed', at, note: method === 'advance' ? `Paid online${paymentRef ? ` · ${paymentRef}` : ''}` : undefined },
         ...(overLimit ? [{ status: 'Pending Approval' as OrderStatus, at, note: 'Order is above your available credit, sent to admin' }] : []),
       ],
     };
     set({ orders: [order, ...s.orders], cart: [] });
     if (method === 'credit' && !overLimit) charge(order.id);
+    const amt = rupeeText(total);
+    const lk = { screen: 'AdminOrder', params: { id: order.id } };
+    notify(overLimit
+      ? [
+          { to: 'admin', icon: 'alert-circle', title: 'Order needs your approval', body: `${cust.name} · ${order.orderNo} · ${amt} on credit, over the limit`, link: lk },
+          { to: 'agent', toId: cust.agentId, icon: 'time', title: `${cust.name} ordered`, body: `${order.orderNo} · ${amt} · waiting for admin approval (over credit limit)`, link: { screen: 'AgentCustomer', params: { id: cust.id } } },
+          { to: 'customer', toId: cust.id, icon: 'time', title: 'Order sent for approval', body: `${order.orderNo} is above your available credit. We'll tell you once the admin approves it.`, link: { screen: 'OrderDetail', params: { id: order.id } } },
+        ]
+      : [
+          { to: 'admin', icon: 'receipt', title: 'New order', body: `${cust.name} · ${order.orderNo} · ${amt} · ${PAY_LABEL[method]}`, link: lk },
+          { to: 'godown', icon: 'cube', title: 'New order to pack', body: `${order.orderNo} · ${cust.name}`, link: { screen: 'GodownOrder', params: { id: order.id } } },
+          { to: 'agent', toId: cust.agentId, icon: 'receipt', title: `${cust.name} ordered`, body: `${order.orderNo} · ${amt} · ${PAY_LABEL[method]}`, link: { screen: 'AgentCustomer', params: { id: cust.id } } },
+          { to: 'customer', toId: cust.id, icon: 'checkmark-circle', title: 'Order placed', body: `${order.orderNo} · ${amt}. The godown will start packing soon.`, link: { screen: 'OrderDetail', params: { id: order.id } } },
+        ]);
     return order;
   },
 
@@ -140,6 +169,13 @@ export const useStore = create<State>((set, get) => ({
           ? { ...o, status: 'Cancelled', payStatus: o.payStatus === 'Paid' ? 'Refunded' : o.payStatus, timeline: [...o.timeline, { status: 'Cancelled', at: now(), note: 'Cancelled by customer' }] }
           : o),
     }));
+    const o = get().orders.find(x => x.id === orderId)!;
+    const c = custOf(o);
+    notify([
+      { to: 'admin', icon: 'close-circle', title: 'Customer cancelled an order', body: `${c?.name} · ${o.orderNo}`, link: { screen: 'AdminOrder', params: { id: o.id } } },
+      { to: 'godown', icon: 'close-circle', title: 'Order cancelled, do not pack', body: `${o.orderNo} · ${c?.name}`, link: { screen: 'GodownOrder', params: { id: o.id } } },
+      { to: 'agent', toId: c?.agentId, icon: 'close-circle', title: `${c?.name} cancelled an order`, body: o.orderNo, link: { screen: 'AgentCustomer', params: { id: c?.id } } },
+    ]);
   },
 
   pickUp: orderId =>
@@ -148,6 +184,12 @@ export const useStore = create<State>((set, get) => ({
   startDelivery: orderId => {
     const a = get().staff.find(x => x.id === get().me);
     get().advance(orderId, 'Out for Delivery', { pickedUpAt: get().orders.find(o => o.id === orderId)?.pickedUpAt ?? now() }, a ? `${a.name} · ${a.vehicle}` : undefined);
+    const o = get().orders.find(x => x.id === orderId)!;
+    const c = custOf(o);
+    notify([
+      { to: 'customer', toId: o.customerId, icon: 'bicycle', title: 'Out for delivery', body: `${o.orderNo} is on the way with ${a?.name ?? 'our delivery person'}${a?.phone ? ` (${a.phone})` : ''}.`, link: { screen: 'OrderDetail', params: { id: o.id } } },
+      { to: 'agent', toId: c?.agentId, icon: 'bicycle', title: `${c?.name}'s order is out for delivery`, body: o.orderNo, link: { screen: 'AgentCustomer', params: { id: c?.id } } },
+    ]);
   },
 
   deliver: (orderId, p) => {
@@ -157,19 +199,49 @@ export const useStore = create<State>((set, get) => ({
     const cod = o.method === 'cod';
     const note = cod ? `${rupeeText(p.received ?? 0)} collected · ${p.mode}` : p.signature?.length ? 'Signed by customer' : 'Photo proof taken';
     s.advance(orderId, 'Delivered', { proof, payStatus: cod ? 'Collected' : o.payStatus }, note);
+    // Advance and credit orders are finished once delivered; COD closes after the admin counts the cash.
+    if (!cod) get().advance(orderId, 'Completed', {}, o.method === 'advance' ? 'Paid online' : 'Added to credit account');
     if (cod && p.received) {
       const pay: Payment = { id: 'p' + Date.now(), payNo: 'PAY-' + (3400 + s.payments.length), customerId: o.customerId, orderNo: o.orderNo, amount: p.received, method: 'cod', mode: p.mode ?? 'Cash', status: 'Collected', at: proof.at, ref: p.ref };
       set(st => ({ payments: [pay, ...st.payments] }));
     }
+    const c = custOf(o);
+    const total = orderTotal(o);
+    const short = cod ? total - (p.received ?? 0) : 0;
+    if (short > 0 && c) {
+      // The unpaid part of a COD bill becomes the customer's dues, so it is never lost.
+      const balance = c.outstanding + short;
+      set(st => ({
+        customers: st.customers.map(x => (x.id === c.id ? { ...x, outstanding: balance } : x)),
+        ledger: [{ id: 'l' + Date.now(), customerId: c.id, type: 'COD balance', ref: `${o.orderNo} short paid`, amount: short, balance, at: proof.at }, ...st.ledger],
+      }));
+      notify([
+        { to: 'admin', icon: 'alert-circle', title: 'COD paid short', body: `${c.name} paid ${rupeeText(p.received ?? 0)} of ${rupeeText(total)} for ${o.orderNo}. ${rupeeText(short)} added to their dues.`, link: { screen: 'AdminCustomer', params: { id: c.id } } },
+        { to: 'customer', toId: c.id, icon: 'wallet', title: 'Balance added to your dues', body: `${rupeeText(short)} still to pay for ${o.orderNo}.`, link: { screen: 'Dues' } },
+      ]);
+    }
+    notify([
+      { to: 'customer', toId: o.customerId, icon: 'checkmark-circle', title: 'Delivered', body: `${o.orderNo} has been delivered. Thank you!`, link: { screen: 'OrderDetail', params: { id: o.id } } },
+      { to: 'agent', toId: c?.agentId, icon: 'checkmark-circle', title: `Delivered to ${c?.name}`, body: o.orderNo, link: { screen: 'AgentCustomer', params: { id: c?.id } } },
+    ]);
   },
 
-  failDelivery: (orderId, reason) =>
+  failDelivery: (orderId, reason) => {
+    const by = staffName(get().me);
     set(s => ({
       orders: s.orders.map(o =>
         o.id === orderId
           ? { ...o, status: 'Packed', deliveryId: undefined, pickedUpAt: undefined, timeline: [...o.timeline, { status: 'Packed', at: now(), note: `Delivery attempt failed: ${reason}. Back at the godown` }] }
           : o),
-    })),
+    }));
+    const o = get().orders.find(x => x.id === orderId)!;
+    const c = custOf(o);
+    notify([
+      { to: 'admin', icon: 'alert-circle', title: "Couldn't deliver", body: `${o.orderNo} · ${c?.name}: ${reason}. ${by} is bringing it back.`, link: { screen: 'AdminOrder', params: { id: o.id } } },
+      { to: 'godown', icon: 'return-down-back', title: 'Order coming back', body: `${o.orderNo} · ${reason}. Assign delivery again when ready.`, link: { screen: 'GodownOrder', params: { id: o.id } } },
+      { to: 'customer', toId: o.customerId, icon: 'alert-circle', title: "We couldn't deliver today", body: `${o.orderNo}: ${reason}. We'll try again soon.`, link: { screen: 'OrderDetail', params: { id: o.id } } },
+    ]);
+  },
 
   handOver: () => {
     const s = get();
@@ -177,32 +249,83 @@ export const useStore = create<State>((set, get) => ({
     if (!due.length) return null;
     const sub: CashSubmission = { id: 'cs' + Date.now(), deliveryId: s.me, date: now(), orders: due.map(o => o.orderNo), declared: due.reduce((t, o) => t + (o.proof?.received ?? 0), 0), status: 'Submitted' };
     set({ cash: [sub, ...s.cash] });
+    notify([{ to: 'admin', icon: 'cash', title: 'Cash to count', body: `${staffName(s.me)} handed over ${rupeeText(sub.declared)} for ${sub.orders.length} order${sub.orders.length > 1 ? 's' : ''}.`, link: { screen: 'AdminCash' } }]);
     return sub;
   },
 
   addCustomer: c => {
     const s = get();
-    const n = Math.max(...s.customers.map(x => Number(x.code.replace(/\D/g, '')))) + 1;
+    const n = Math.max(100, ...s.customers.map(x => Number(x.code.replace(/\D/g, '')))) + 1;
     const cust: Customer = {
       ...c, id: 'c' + Date.now(), code: 'CUST-' + String(n).padStart(6, '0'), phone: '+91 ' + digits10(c.phone).replace(/(\d{5})(\d{5})/, '$1 $2'),
       creditLimit: 0, outstanding: 0, status: 'Active', joined: now(), agentId: s.me, approval: 'Pending',
     };
     set({ customers: [cust, ...s.customers] });
+    notify([{ to: 'admin', icon: 'person-add', title: 'New customer to approve', body: `${cust.name} · added by ${s.agents.find(a => a.id === s.me)?.name ?? s.me} (${s.me})`, link: { screen: 'AdminCustomer', params: { id: cust.id } } }]);
     return cust;
   },
-  approveCustomer: (id, creditLimit) =>
-    set(s => ({ customers: s.customers.map(c => (c.id === id ? { ...c, approval: 'Approved', creditLimit, rejectReason: undefined, reviewedAt: now() } : c)) })),
-  rejectCustomer: (id, reason) =>
-    set(s => ({ customers: s.customers.map(c => (c.id === id ? { ...c, approval: 'Rejected', rejectReason: reason, reviewedAt: now() } : c)) })),
-  setCreditLimit: (id, limit) => set(s => ({ customers: s.customers.map(c => (c.id === id ? { ...c, creditLimit: limit } : c)) })),
+  approveCustomer: (id, creditLimit) => {
+    set(s => ({ customers: s.customers.map(c => (c.id === id ? { ...c, approval: 'Approved', creditLimit, rejectReason: undefined, reviewedAt: now() } : c)) }));
+    const c = get().customers.find(x => x.id === id)!;
+    notify([
+      { to: 'agent', toId: c.agentId, icon: 'checkmark-circle', title: 'Customer approved', body: `${c.name} can log in now with ${c.phone}.${creditLimit ? ` Credit ${rupeeText(creditLimit)}.` : ''}`, link: { screen: 'AgentCustomer', params: { id } } },
+      { to: 'customer', toId: id, icon: 'sparkles', title: 'Welcome to Shambhavi', body: `Your account ${c.code} is ready.${creditLimit ? ` You have ${rupeeText(creditLimit)} credit.` : ''}`, link: { screen: 'Dues' } },
+    ]);
+  },
+  rejectCustomer: (id, reason) => {
+    set(s => ({ customers: s.customers.map(c => (c.id === id ? { ...c, approval: 'Rejected', rejectReason: reason, reviewedAt: now() } : c)) }));
+    const c = get().customers.find(x => x.id === id)!;
+    notify([{ to: 'agent', toId: c.agentId, icon: 'close-circle', title: 'Customer not approved', body: `${c.name}: ${reason}`, link: { screen: 'AgentCustomer', params: { id } } }]);
+  },
+  setCreditLimit: (id, limit) => {
+    set(s => ({ customers: s.customers.map(c => (c.id === id ? { ...c, creditLimit: limit } : c)) }));
+    notify([{ to: 'customer', toId: id, icon: 'wallet', title: 'Credit limit updated', body: `Your credit limit is now ${rupeeText(limit)}.`, link: { screen: 'Dues' } }]);
+  },
   setCustomerStatus: (id, status) => set(s => ({ customers: s.customers.map(c => (c.id === id ? { ...c, status } : c)) })),
 
-  approveOrder: id => { get().advance(id, 'Approved', {}, 'Approved by admin · sent to godown'); charge(id); },
-  rejectOrder: (id, reason) => get().advance(id, 'Rejected', {}, reason),
+  approveOrder: id => {
+    get().advance(id, 'Approved', {}, 'Approved by admin · sent to godown'); charge(id);
+    const o = get().orders.find(x => x.id === id)!; const c = custOf(o);
+    notify([
+      { to: 'godown', icon: 'cube', title: 'New order to pack', body: `${o.orderNo} · ${c?.name} (approved by admin)`, link: { screen: 'GodownOrder', params: { id } } },
+      { to: 'customer', toId: o.customerId, icon: 'checkmark-circle', title: 'Order approved', body: `${o.orderNo} is approved and going to the godown.`, link: { screen: 'OrderDetail', params: { id } } },
+      { to: 'agent', toId: c?.agentId, icon: 'checkmark-circle', title: `${c?.name}'s order approved`, body: o.orderNo, link: { screen: 'AgentCustomer', params: { id: c?.id } } },
+    ]);
+  },
+  rejectOrder: (id, reason) => {
+    get().advance(id, 'Rejected', {}, reason);
+    const o = get().orders.find(x => x.id === id)!; const c = custOf(o);
+    notify([
+      { to: 'customer', toId: o.customerId, icon: 'close-circle', title: 'Order not approved', body: `${o.orderNo}: ${reason}`, link: { screen: 'OrderDetail', params: { id } } },
+      { to: 'agent', toId: c?.agentId, icon: 'close-circle', title: `${c?.name}'s order not approved`, body: `${o.orderNo}: ${reason}`, link: { screen: 'AgentCustomer', params: { id: c?.id } } },
+    ]);
+  },
   adminCancel: (id, reason) => {
     const o = get().orders.find(x => x.id === id)!;
     uncharge(id);
     get().advance(id, 'Cancelled', { payStatus: o.payStatus === 'Paid' ? 'Refunded' : o.payStatus }, `Cancelled by admin: ${reason}`);
+    const c = custOf(o);
+    notify([
+      { to: 'customer', toId: o.customerId, icon: 'close-circle', title: 'Order cancelled', body: `${o.orderNo}: ${reason}`, link: { screen: 'OrderDetail', params: { id } } },
+      { to: 'godown', icon: 'close-circle', title: 'Order cancelled, do not pack', body: `${o.orderNo} · ${c?.name}`, link: { screen: 'GodownOrder', params: { id } } },
+      ...(o.deliveryId ? [{ to: 'delivery' as Role, toId: o.deliveryId, icon: 'close-circle', title: 'Delivery cancelled', body: `${o.orderNo} · ${c?.name}. Don't pick it up.` }] : []),
+      { to: 'agent', toId: c?.agentId, icon: 'close-circle', title: `${c?.name}'s order cancelled`, body: o.orderNo, link: { screen: 'AgentCustomer', params: { id: c?.id } } },
+    ]);
+  },
+  recallToGodown: (id, reason) => {
+    const o = get().orders.find(x => x.id === id)!;
+    const who = o.deliveryId;
+    set(s => ({ orders: s.orders.map(x => (x.id === id ? { ...x, status: 'Packed', deliveryId: undefined, pickedUpAt: undefined, timeline: [...x.timeline, { status: 'Packed' as OrderStatus, at: now(), note: `Recalled to godown by admin: ${reason}` }] } : x)) }));
+    notify([
+      ...(who ? [{ to: 'delivery' as Role, toId: who, icon: 'return-down-back', title: 'Bring this order back', body: `${o.orderNo}: ${reason}. Return it to the godown.` }] : []),
+      { to: 'godown', icon: 'return-down-back', title: 'Order recalled', body: `${o.orderNo} is coming back: ${reason}`, link: { screen: 'GodownOrder', params: { id } } },
+    ]);
+  },
+  sendBackUnpicked: deliveryId => {
+    const list = get().orders.filter(o => o.deliveryId === deliveryId && o.status === 'Assigned for Delivery' && !o.pickedUpAt);
+    list.forEach(o => set(s => ({ orders: s.orders.map(x => (x.id === o.id ? { ...x, status: 'Packed', deliveryId: undefined, timeline: [...x.timeline, { status: 'Packed' as OrderStatus, at: now(), note: 'Delivery person removed · assign again' }] } : x)) })));
+    if (list.length) notify([{ to: 'godown', icon: 'bicycle', title: `${list.length} order${list.length > 1 ? 's' : ''} need a new delivery person`, body: list.map(o => o.orderNo).join(', ') }]);
+    return list.length;
   },
   startProcessing: id => get().advance(id, 'Processing', {}, `${staffName(get().me)}, godown`),
   markPacked: id => get().advance(id, 'Packed', {}, 'Packed and invoiced'),
@@ -212,6 +335,12 @@ export const useStore = create<State>((set, get) => ({
     if (o.status === 'Assigned for Delivery') {
       set(s => ({ orders: s.orders.map(x => (x.id === id ? { ...x, deliveryId, pickedUpAt: undefined, timeline: [...x.timeline, { status: 'Assigned for Delivery' as OrderStatus, at: now(), note: `Reassigned to ${d.name} · ${d.vehicle}` }] } : x)) }));
     } else get().advance(id, 'Assigned for Delivery', { deliveryId }, `${d.name} · ${d.vehicle}`);
+    const o2 = get().orders.find(x => x.id === id)!; const c = custOf(o2);
+    notify([
+      { to: 'delivery', toId: deliveryId, icon: 'bicycle', title: 'New delivery for you', body: `${o2.orderNo} · ${c?.name} · ${c?.area}. Pick it up from the godown.`, link: { screen: 'Delivery', params: { id } } },
+      ...(o.status === 'Assigned for Delivery' && o.deliveryId && o.deliveryId !== deliveryId ? [{ to: 'delivery' as Role, toId: o.deliveryId, icon: 'swap-horizontal', title: 'Delivery moved to someone else', body: `${o2.orderNo} is now with ${d.name}.` }] : []),
+      { to: 'customer', toId: o2.customerId, icon: 'cube', title: 'Packed and ready', body: `${o2.orderNo} is packed. ${d.name} will bring it to you.`, link: { screen: 'OrderDetail', params: { id } } },
+    ]);
   },
 
   recordPayment: (customerId, amount, mode, ref) => {
@@ -225,9 +354,10 @@ export const useStore = create<State>((set, get) => ({
       customers: s.customers.map(x => (x.id === customerId ? { ...x, outstanding: balance } : x)),
       ledger: [{ id: 'l' + Date.now(), customerId, type: 'Repayment', ref: pay.payNo, amount: -amount, balance, at }, ...s.ledger],
     });
+    notify([{ to: 'customer', toId: customerId, icon: 'checkmark-circle', title: 'Payment received', body: `${rupeeText(amount)} by ${mode}. Thank you! Dues now ${rupeeText(balance)}.`, link: { screen: 'Payments' } }]);
   },
 
-  verifyCash: (submissionId, counted) =>
+  verifyCash: (submissionId, counted) => {
     set(s => {
       const sub = s.cash.find(c => c.id === submissionId)!;
       const ok = counted === sub.declared;
@@ -237,7 +367,41 @@ export const useStore = create<State>((set, get) => ({
           ? { ...o, status: 'Completed', payStatus: 'Verified', timeline: [...o.timeline, { status: 'Completed' as OrderStatus, at: now(), note: ok ? 'Cash checked by admin' : 'Cash checked by admin · difference noted' }] } : o)),
         payments: s.payments.map(p => (p.orderNo && sub.orders.includes(p.orderNo) && p.method === 'cod' ? { ...p, status: 'Verified' } : p)),
       };
-    }),
+    });
+    const sub = get().cash.find(c => c.id === submissionId)!;
+    notify([{ to: 'delivery', toId: sub.deliveryId, icon: sub.status === 'Verified' ? 'checkmark-circle' : 'alert-circle',
+      title: sub.status === 'Verified' ? 'Cash checked · all correct' : 'Cash checked · difference found',
+      body: sub.status === 'Verified' ? `${rupeeText(counted)} counted by admin.` : `You said ${rupeeText(sub.declared)}, admin counted ${rupeeText(counted)}.`, link: { screen: 'DeliveryTabs', params: { screen: 'Cash' } } }]);
+  },
+  resolveCash: (id, how) => {
+    set(s => ({ cash: s.cash.map(c => (c.id === id ? { ...c, resolution: how } : c)) }));
+    const sub = get().cash.find(c => c.id === id)!;
+    const diff = sub.declared - (sub.verified ?? sub.declared);
+    if (how === 'Recover') notify([{ to: 'delivery', toId: sub.deliveryId, icon: 'cash', title: `Please pay ${rupeeText(diff)} to the admin`, body: 'The cash you handed over was short.', link: { screen: 'DeliveryTabs', params: { screen: 'Cash' } } }]);
+  },
+  markRecovered: id => set(s => ({ cash: s.cash.map(c => (c.id === id ? { ...c, recovered: true } : c)) })),
+
+  requestCredit: (amount, reason) => {
+    const s = get();
+    const c = s.customers.find(x => x.id === s.me)!;
+    const r: CreditRequest = { id: 'cr' + Date.now(), customerId: c.id, amount, reason, at: now(), status: 'Pending' };
+    set({ creditRequests: [r, ...s.creditRequests] });
+    notify([{ to: 'admin', icon: 'trending-up', title: 'Credit limit request', body: `${c.name} wants ${rupeeText(amount)} (now ${rupeeText(c.creditLimit)})${reason ? `: ${reason}` : ''}`, link: { screen: 'AdminCustomer', params: { id: c.id } } }]);
+  },
+  resolveCredit: (id, approve) => {
+    const r = get().creditRequests.find(x => x.id === id)!;
+    set(s => ({ creditRequests: s.creditRequests.map(x => (x.id === id ? { ...x, status: approve ? 'Approved' : 'Declined' } : x)) }));
+    if (approve) get().setCreditLimit(r.customerId, r.amount);
+    else notify([{ to: 'customer', toId: r.customerId, icon: 'close-circle', title: 'Credit request not approved', body: `Your limit stays the same. Call the mill to talk about it.`, link: { screen: 'Dues' } }]);
+  },
+  requestDeletion: () => {
+    const s = get();
+    set({ customers: s.customers.map(c => (c.id === s.me ? { ...c, deleteRequestedAt: now() } : c)) });
+    const c = s.customers.find(x => x.id === s.me)!;
+    notify([{ to: 'admin', icon: 'trash', title: 'Account deletion request', body: `${c.name} (${c.code}) asked to delete their account.`, link: { screen: 'AdminCustomer', params: { id: c.id } } }]);
+  },
+  readNote: id => set(s => ({ notes: s.notes.map(n => (n.id === id ? { ...n, read: true } : n)) })),
+  readAll: () => set(s => ({ notes: s.notes.map(n => (isMine(n, s.role, s.me) ? { ...n, read: true } : n)) })),
 
   saveStaff: st => {
     const s = get();
@@ -283,6 +447,16 @@ export const findCustomerByPhone = (phone: string) => useStore.getState().custom
 export const findAgent = (id: string) => useStore.getState().agents.find(a => a.id.toUpperCase() === id.trim().toUpperCase());
 export const maskPhone = (p: string) => { const d = digits10(p); return `+91 ••••• ${d.slice(5)}`; };
 
+const custOf = (o: Order) => useStore.getState().customers.find(c => c.id === o.customerId);
+let noteSeq = 0;
+// Notifications for every role. Admin and Godown messages go to everyone in that role; others go to one person.
+function notify(list: { to: Role; toId?: string; title: string; body: string; icon: string; link?: { screen: string; params?: any } }[]) {
+  const at = now();
+  const notes: Note[] = list.filter(n => n.to === 'admin' || n.to === 'godown' || n.toId).map(n => ({ ...n, id: 'n' + Date.now() + '-' + noteSeq++, at, read: false }));
+  if (notes.length) useStore.setState(s => ({ notes: [...notes, ...s.notes] }));
+}
+export const isMine = (n: Note, role: Role | null, me: string) => n.to === role && (n.to === 'admin' || n.to === 'godown' || n.toId === me);
+export const findStaffByPhone = (role: Role, phone: string) => useStore.getState().staff.find(x => x.role === role && digits10(x.phone) === digits10(phone));
 const staffName = (id: string) => useStore.getState().staff.find(x => x.id === id)?.name ?? 'Admin';
 export const findStaff = (id?: string) => (id ? useStore.getState().staff.find(x => x.id === id) : undefined);
 export const deliveryStaff = (all = false) => useStore.getState().staff.filter(s => s.role === 'delivery' && (all || s.active !== false));

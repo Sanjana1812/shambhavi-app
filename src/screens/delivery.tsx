@@ -7,8 +7,9 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import Svg, { Path } from 'react-native-svg';
 import { C, F, R, rupee } from '../theme';
-import { Badge, Btn, Card, Chip, Divider, Empty, Eyebrow, Footer, H2, H3, KV, Logo, MaroonCard, Ornament, P, Row, Screen, Small, bags, fmtDate } from '../ui';
+import { Badge, Btn, NextStep, Card, Chip, Divider, Empty, Eyebrow, Footer, H2, H3, KV, Logo, MaroonCard, Ornament, P, Row, Screen, Small, bags, fmtDate } from '../ui';
 import { ART, Order, PAY_LABEL, orderKg, orderTotal, productById } from '../data';
+import { Bell } from './notify';
 import { useStore, cashInHand, findStaff, deliveryStaff } from '../store';
 
 const ND = Platform.OS !== 'web';
@@ -24,15 +25,18 @@ function useMyRun() {
 }
 
 /* ---------- Header ---------- */
-export function RoleHeader({ tag = 'DELIVERY', icon = 'bicycle' }: { tag?: string; icon?: keyof typeof Ionicons.glyphMap }) {
+export function RoleHeader({ tag = 'DELIVERY', icon = 'bicycle', navigation }: { tag?: string; icon?: keyof typeof Ionicons.glyphMap; navigation?: any }) {
   const ins = useSafeAreaInsets();
   return (
     <View style={{ paddingTop: ins.top + 6, paddingHorizontal: 18, paddingBottom: 10, backgroundColor: C.bar, borderBottomWidth: 1, borderColor: C.line }}>
       <Row style={{ justifyContent: 'space-between', height: 40 }}>
         <Logo size={25} />
-        <Row gap={6} style={{ borderWidth: 1, borderColor: C.line, backgroundColor: C.bg, paddingHorizontal: 10, paddingVertical: 5, borderRadius: R.pill }}>
-          <Ionicons name={icon} size={14} color={C.gold} />
-          <Text style={{ fontFamily: F.label, fontSize: 10.5, letterSpacing: 1.6, color: C.maroon }}>{tag}</Text>
+        <Row gap={4}>
+          <Row gap={6} style={{ borderWidth: 1, borderColor: C.line, backgroundColor: C.bg, paddingHorizontal: 10, paddingVertical: 5, borderRadius: R.pill }}>
+            <Ionicons name={icon} size={14} color={C.gold} />
+            <Text style={{ fontFamily: F.label, fontSize: 10.5, letterSpacing: 1.6, color: C.maroon }}>{tag}</Text>
+          </Row>
+          {navigation ? <Bell navigation={navigation} /> : null}
         </Row>
       </Row>
     </View>
@@ -76,6 +80,12 @@ export function DeliveryToday({ navigation }: any) {
         <Ionicons name="car-outline" size={14} color={C.mute} />
         <Small>{agent.vehicle}</Small>
       </Row>
+      <View style={{ marginTop: 14 }}>
+        {counts.pickup ? <NextStep icon="cube" title={`Pick up ${counts.pickup} order${counts.pickup > 1 ? 's' : ''} from the godown`} sub="Open each one and tap Picked up" onPress={() => setTab('pickup')} />
+          : counts.way ? <NextStep icon="navigate" title={`Deliver ${counts.way} order${counts.way > 1 ? 's' : ''}`} sub="Collect payment and take a photo or signature" onPress={() => setTab('way')} />
+          : inHand ? <NextStep icon="cash" title={`Hand over ${rupee(inHand)} to the admin`} sub="Go to the Cash tab" onPress={() => navigation.navigate('Cash')} />
+          : <NextStep done icon="checkmark-done" title="Nothing to deliver right now" sub="New deliveries will show up here and in the bell" />}
+      </View>
 
       <MaroonCard style={{ marginTop: 18, padding: 0 }}>
         <Row gap={0}>
@@ -329,7 +339,8 @@ export function DeliveryConfirm({ navigation, route }: any) {
   const received = Number(amt.replace(/[^0-9]/g, '')) || 0;
   const diff = received - total;
   const hasProof = !!photo || strokes.length > 0;
-  const ok = hasProof && (!cod || received > 0);
+  const needSign = o.method === 'credit'; // credit customers must sign: it's their promise to pay
+  const ok = hasProof && (!cod || received > 0) && (!needSign || strokes.length > 0);
 
   const snap = async () => {
     try {
@@ -419,7 +430,8 @@ export function DeliveryConfirm({ navigation, route }: any) {
         <SignaturePad strokes={strokes} onChange={setStrokes} onActive={setSigning} />
       </ScrollView>
       <Footer>
-        {!hasProof ? <Small style={{ textAlign: 'center', marginBottom: 8 }}>Add a photo or signature to finish</Small> : null}
+        {needSign && !strokes.length ? <Small style={{ textAlign: 'center', marginBottom: 8 }}>Credit order: the customer must sign to finish</Small>
+          : !hasProof ? <Small style={{ textAlign: 'center', marginBottom: 8 }}>Add a photo or signature to finish</Small> : null}
         <Btn title={cod ? `Confirm ${rupee(received)} received` : 'Confirm delivery'} icon="checkmark-circle" full disabled={!ok} onPress={submit} />
       </Footer>
     </View>
@@ -558,9 +570,12 @@ export function DeliveryCash() {
             <Badge label={s.status === 'Submitted' ? 'Submitted' : s.status} />
           </Row>
           {s.status === 'Mismatch' && s.verified != null ? (
-            <Row gap={8} style={{ marginTop: 10, backgroundColor: C.goldSoft, borderRadius: R.sm, padding: 10 }}>
+            <Row gap={8} style={{ marginTop: 10, backgroundColor: C.goldSoft, borderRadius: R.sm, padding: 10, alignItems: 'flex-start' }}>
               <Ionicons name="alert-circle" size={16} color={C.maroon} />
-              <Text style={{ flex: 1, fontFamily: F.body, fontSize: 12.5, color: C.maroon }}>Admin counted {rupee(s.verified)} · {rupee(s.declared - s.verified)} short</Text>
+              <Text style={{ flex: 1, fontFamily: F.body, fontSize: 12.5, color: C.maroon }}>
+                Admin counted {rupee(s.verified)} · {rupee(Math.abs(s.declared - s.verified))} {s.verified < s.declared ? 'short' : 'extra'}
+                {s.resolution === 'Recover' ? (s.recovered ? '\nYou paid the difference. Settled.' : `\nPlease pay ${rupee(s.declared - s.verified)} to the admin.`) : s.resolution === 'Write off' ? '\nAdmin wrote it off. Nothing to pay.' : '\nWaiting for the admin to decide.'}
+              </Text>
             </Row>
           ) : null}
           <Small style={{ marginTop: 8 }} numberOfLines={2}>{s.orders.map(name).join(', ')}</Small>

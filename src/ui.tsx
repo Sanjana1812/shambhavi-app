@@ -294,3 +294,23 @@ export const s = StyleSheet.create({
   statVal: { fontFamily: F.price, fontSize: 20, color: C.ink },
   statLabel: { fontFamily: F.body, fontSize: 12, color: C.mute },
 });
+
+/* "Your next step" card: one plain sentence telling each person what to do now. */
+export const NextStep = ({ icon, title, sub, action, onPress, done }: { icon: keyof typeof Ionicons.glyphMap; title: string; sub?: string; action?: string; onPress?: () => void; done?: boolean }) => (
+  <Pressable disabled={!onPress} onPress={onPress} style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: R.lg, borderWidth: 1, borderColor: done ? C.line : C.gold, backgroundColor: done ? C.card : C.goldSoft, opacity: pressed ? 0.85 : 1 }]}>
+    <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: done ? C.bg2 : C.maroon, alignItems: 'center', justifyContent: 'center' }}>
+      <Ionicons name={icon} size={19} color={done ? C.maroon : C.goldSoft} />
+    </View>
+    <View style={{ flex: 1 }}>
+      <Text style={{ fontFamily: F.label, fontSize: 10, letterSpacing: 1.5, color: done ? C.mute : C.maroon }}>{done ? 'ALL CAUGHT UP' : 'YOUR NEXT STEP'}</Text>
+      <Text style={{ fontFamily: F.bodySemi, fontSize: 14.5, color: C.ink, marginTop: 1 }}>{title}</Text>
+      {sub ? <Text style={{ fontFamily: F.body, fontSize: 12.5, color: done ? C.mute : C.maroon, marginTop: 1 }}>{sub}</Text> : null}
+    </View>
+    {onPress ? (
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+        {action ? <Text style={{ fontFamily: F.bodySemi, fontSize: 13, color: C.maroon }}>{action}</Text> : null}
+        <Ionicons name="chevron-forward" size={17} color={C.maroon} />
+      </View>
+    ) : null}
+  </Pressable>
+);

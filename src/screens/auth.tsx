@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { C, F, R } from '../theme';
 import { Btn, Eyebrow, Field, H1, H2, Logo, Ornament, P, Row, Small } from '../ui';
 import { PRODUCTS, ART, digits10 } from '../data';
-import { Role, useStore, findAgent, findCustomerByPhone, maskPhone } from '../store';
+import { Role, useStore, findAgent, findCustomerByPhone, maskPhone, findStaffByPhone } from '../store';
 
 export function Welcome({ navigation }: any) {
   const ins = useSafeAreaInsets();
@@ -60,9 +60,18 @@ export function Login(props: any) {
 function StaffLogin({ navigation }: any) {
   const [phone, setPhone] = useState('');
   const [role, setRole] = useState<Role>('godown');
+  const [err, setErr] = useState('');
   const ins = useSafeAreaInsets();
   const ok = phone.length === 10;
-  const send = () => ok && navigation.navigate('Otp', { phone, role });
+  const label = STAFF_ROLES.find(r => r.role === role)?.label ?? '';
+  // Only numbers the admin registered can log in as staff.
+  const send = () => {
+    if (!ok) return;
+    const st = findStaffByPhone(role, phone);
+    if (!st) return setErr(`This number isn't registered as ${label}. Ask the admin to add you in Staff.`);
+    if (st.active === false) return setErr('Your staff account is deactivated. Please contact the admin.');
+    navigation.navigate('Otp', { phone, role, id: st.id, name: st.name });
+  };
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: C.bg }}>
       <ScrollView contentContainerStyle={{ padding: 24, paddingTop: ins.top + 12, paddingBottom: ins.bottom + 30 }} keyboardShouldPersistTaps="handled">
@@ -75,16 +84,22 @@ function StaffLogin({ navigation }: any) {
         <Text style={{ fontFamily: F.label, fontSize: 12, color: C.mute, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 8 }}>I am</Text>
         <Row gap={10} style={{ marginBottom: 18 }}>
           {STAFF_ROLES.map(r => (
-            <Pressable key={r.role} onPress={() => setRole(r.role)} style={{ flex: 1, alignItems: 'center', gap: 6, paddingVertical: 14, borderRadius: R.md, borderWidth: 1, borderColor: role === r.role ? C.maroon : C.line, backgroundColor: role === r.role ? C.maroon : C.card }}>
+            <Pressable key={r.role} onPress={() => { setRole(r.role); setErr(''); }} style={{ flex: 1, alignItems: 'center', gap: 6, paddingVertical: 14, borderRadius: R.md, borderWidth: 1, borderColor: role === r.role ? C.maroon : C.line, backgroundColor: role === r.role ? C.maroon : C.card }}>
               <Ionicons name={r.icon} size={22} color={role === r.role ? C.goldSoft : C.gold} />
               <Text style={{ fontFamily: F.bodyMed, fontSize: 13, color: role === r.role ? C.bg : C.ink }}>{r.label}</Text>
             </Pressable>
           ))}
         </Row>
-        <Field label="Mobile number" prefix="+91" keyboardType="phone-pad" maxLength={10} value={phone} onChangeText={t => setPhone(t.replace(/\D/g, ''))} placeholder="98450 00000" autoFocus returnKeyType="go" enterKeyHint="go" onSubmitEditing={send} />
+        <Field label="Mobile number" prefix="+91" keyboardType="phone-pad" maxLength={10} value={phone} onChangeText={t => { setPhone(t.replace(/\D/g, '')); setErr(''); }} placeholder="98450 00000" autoFocus returnKeyType="go" enterKeyHint="go" onSubmitEditing={send} />
+        {err ? (
+          <Row gap={10} style={{ alignItems: 'flex-start', padding: 14, borderRadius: R.md, backgroundColor: C.goldSoft, marginBottom: 6 }}>
+            <Ionicons name="lock-closed" size={18} color={C.maroon} />
+            <Text style={{ flex: 1, fontFamily: F.body, fontSize: 13, lineHeight: 19, color: C.maroon }}>{err}</Text>
+          </Row>
+        ) : null}
         <Btn title="Send OTP" disabled={!ok} onPress={send} style={{ marginTop: 8 }} />
         <View style={{ marginTop: 26, padding: 14, borderRadius: R.md, backgroundColor: C.bg2 }}>
-          <Small><Text style={{ fontFamily: F.bodySemi, color: C.maroon }}>Preview tip: </Text>enter any 10-digit number. The OTP is 123456.</Small>
+          <Small><Text style={{ fontFamily: F.bodySemi, color: C.maroon }}>Preview tip: </Text>Admin number is 98450 00000. Godown and Delivery staff use the number the admin added. The OTP is 123456.</Small>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -284,7 +299,7 @@ function SignIn({ side, onBack, navigation }: { side: Side; onBack: () => void; 
         <View style={{ flex: 1, minHeight: 30 }} />
         <Btn title={dark ? 'Send OTP' : 'Continue'} icon="arrow-forward" variant={dark ? 'gold' : 'primary'} disabled={!ok} onPress={send} />
         <Text style={{ fontFamily: F.body, fontSize: 12, lineHeight: 18, color: sub, textAlign: 'center', marginTop: 16 }}>
-          Preview: {dark ? 'approved 98480 12345 · pending 97311 44556 · rejected 90190 33445' : 'AG1 to AG4 work · AG5 is deactivated'} · OTP 123456
+          Preview: {dark ? 'use the number your agent registered' : 'use the Agent ID the admin gave you'} · OTP 123456
         </Text>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -424,6 +439,24 @@ export function Soon({ title }: { title: string }) {
       <H2 style={{ textAlign: 'center' }}>{title}</H2>
       <Ornament />
       <P style={{ textAlign: 'center', color: C.mute }}>These screens are coming in this week's build.</P>
+      <Btn title="Log out" variant="outline" onPress={logout} style={{ marginTop: 22 }} />
+    </LinearGradient>
+  );
+}
+
+// Shown instead of the app when a logged-in customer is put on hold or loses approval.
+export function AccountHold() {
+  const { logout, customers, me, agents } = useStore();
+  const c = customers.find(x => x.id === me);
+  const a = agents.find(x => x.id === c?.agentId);
+  return (
+    <LinearGradient colors={[C.bg, C.bg2]} style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 30 }}>
+      <View style={{ width: 86, height: 86, borderRadius: 43, backgroundColor: C.maroon, alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
+        <Ionicons name="lock-closed" size={36} color={C.goldSoft} />
+      </View>
+      <H2 style={{ textAlign: 'center' }}>Your account is on hold</H2>
+      <Ornament />
+      <P style={{ textAlign: 'center', color: C.mute }}>You can't place orders right now. Please call the mill{a ? ` or your agent ${a.name} (${a.phone})` : ''} to sort this out.</P>
       <Btn title="Log out" variant="outline" onPress={logout} style={{ marginTop: 22 }} />
     </LinearGradient>
   );

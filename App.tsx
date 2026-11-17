@@ -18,7 +18,7 @@ import { Jost_500Medium } from '@expo-google-fonts/jost/500Medium';
 import { Jost_600SemiBold } from '@expo-google-fonts/jost/600SemiBold';
 import { C, F } from './src/theme';
 import { useStore } from './src/store';
-import { Welcome, Login, Otp, Soon } from './src/screens/auth';
+import { Welcome, Login, Otp, Soon, AccountHold } from './src/screens/auth';
 import { Home, Products, Cart, Checkout, OrderPlaced, ShopHeader } from './src/screens/shop';
 import { ProductDetail } from './src/screens/product';
 import { Orders, OrderDetail, Invoice } from './src/screens/orders';
@@ -26,6 +26,7 @@ import { RoleHeader, DeliveryToday, DeliveryDetail, DeliveryConfirm, DeliveryDon
 import { AgentHome, AgentCustomers, AgentCustomer, AddCustomer, CustomerAdded, AgentProfile } from './src/screens/agent';
 import { AdminDashboard, AdminCustomers, AdminCustomer, AdminAgents, AgentForm, AdminMore, AdminOrders, AdminOrder } from './src/screens/admin';
 import { AdminPayments, AdminCash, AdminReports, AdminStaff, StaffForm } from './src/screens/admin2';
+import { NotificationsScreen } from './src/screens/notify';
 import { GodownQueue, GodownOrder, GodownStock, GodownProfile } from './src/screens/godown';
 import { Account, Dues, Payments, Invoices, Notifications, PayDues, Gateway } from './src/screens/account';
 
@@ -91,7 +92,7 @@ const tabBar = (route: any) => ({
 
 function DeliveryTabs() {
   return (
-    <Tab.Navigator screenOptions={({ route }) => ({ header: () => <RoleHeader />, ...tabBar(route) })}>
+    <Tab.Navigator screenOptions={({ route }) => ({ header: p => <RoleHeader navigation={p.navigation} />, ...tabBar(route) })}>
       <Tab.Screen name="Today" component={DeliveryToday} />
       <Tab.Screen name="Cash" component={DeliveryCash} />
       <Tab.Screen name="Profile" component={DeliveryProfile} />
@@ -101,7 +102,7 @@ function DeliveryTabs() {
 
 function AgentTabs() {
   return (
-    <Tab.Navigator screenOptions={({ route }) => ({ header: () => <RoleHeader tag="AGENT" icon="id-card" />, ...tabBar(route) })}>
+    <Tab.Navigator screenOptions={({ route }) => ({ header: p => <RoleHeader tag="AGENT" icon="id-card" navigation={p.navigation} />, ...tabBar(route) })}>
       <Tab.Screen name="AgentHome" component={AgentHome} options={{ title: 'Home' }} />
       <Tab.Screen name="Customers" component={AgentCustomers} />
       <Tab.Screen name="Me" component={AgentProfile} options={{ title: 'Profile' }} />
@@ -111,7 +112,7 @@ function AgentTabs() {
 
 function AdminTabs() {
   return (
-    <Tab.Navigator screenOptions={({ route }) => ({ header: () => <RoleHeader tag="ADMIN" icon="shield-checkmark" />, ...tabBar(route) })}>
+    <Tab.Navigator screenOptions={({ route }) => ({ header: p => <RoleHeader tag="ADMIN" icon="shield-checkmark" navigation={p.navigation} />, ...tabBar(route) })}>
       <Tab.Screen name="Dashboard" component={AdminDashboard} />
       <Tab.Screen name="Orders" component={AdminOrders} />
       <Tab.Screen name="Customers" component={AdminCustomers} />
@@ -123,7 +124,7 @@ function AdminTabs() {
 
 function GodownTabs() {
   return (
-    <Tab.Navigator screenOptions={({ route }) => ({ header: () => <RoleHeader tag="GODOWN" icon="cube" />, ...tabBar(route) })}>
+    <Tab.Navigator screenOptions={({ route }) => ({ header: p => <RoleHeader tag="GODOWN" icon="cube" navigation={p.navigation} />, ...tabBar(route) })}>
       <Tab.Screen name="Queue" component={GodownQueue} />
       <Tab.Screen name="Stock" component={GodownStock} options={{ title: 'Going out' }} />
       <Tab.Screen name="GProfile" component={GodownProfile} options={{ title: 'Profile' }} />
@@ -133,6 +134,7 @@ function GodownTabs() {
 
 function Root() {
   const role = useStore(s => s.role);
+  const myCust = useStore(s => (s.role === 'customer' ? s.customers.find(c => c.id === s.me) : undefined));
   if (!role)
     return (
       <Stack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.bg } }}>
@@ -141,6 +143,7 @@ function Root() {
         <Stack.Screen name="Otp" component={Otp} />
       </Stack.Navigator>
     );
+  if (role === 'customer' && (!myCust || myCust.status !== 'Active' || myCust.approval !== 'Approved')) return <AccountHold />;
   if (role === 'customer')
     return (
       <Stack.Navigator screenOptions={stackHeader}>
@@ -156,7 +159,7 @@ function Root() {
         <Stack.Screen name="Gateway" component={Gateway} options={{ headerShown: false, gestureEnabled: false }} />
         <Stack.Screen name="Payments" component={Payments} options={{ title: 'Payment history' }} />
         <Stack.Screen name="Invoices" component={Invoices} />
-        <Stack.Screen name="Notifications" component={Notifications} />
+        <Stack.Screen name="Notifications" component={NotificationsScreen} />
       </Stack.Navigator>
     );
   if (role === 'delivery')
@@ -165,6 +168,7 @@ function Root() {
         <Stack.Screen name="DeliveryTabs" component={DeliveryTabs} options={{ headerShown: false }} />
         <Stack.Screen name="Delivery" component={DeliveryDetail} options={{ title: 'Delivery' }} />
         <Stack.Screen name="Deliver" component={DeliveryConfirm} options={{ title: 'Mark delivered' }} />
+        <Stack.Screen name="Notifications" component={NotificationsScreen} />
         <Stack.Screen name="Delivered" component={DeliveryDone} options={{ headerShown: false, gestureEnabled: false }} />
       </Stack.Navigator>
     );
@@ -175,6 +179,7 @@ function Root() {
         <Stack.Screen name="AddCustomer" component={AddCustomer} options={{ title: 'Add customer' }} />
         <Stack.Screen name="CustomerAdded" component={CustomerAdded} options={{ headerShown: false, gestureEnabled: false }} />
         <Stack.Screen name="AgentCustomer" component={AgentCustomer} options={{ title: 'Customer' }} />
+        <Stack.Screen name="Notifications" component={NotificationsScreen} />
       </Stack.Navigator>
     );
   if (role === 'admin')
@@ -183,6 +188,7 @@ function Root() {
         <Stack.Screen name="AdminTabs" component={AdminTabs} options={{ headerShown: false }} />
         <Stack.Screen name="AdminCustomer" component={AdminCustomer} options={{ title: 'Customer' }} />
         <Stack.Screen name="AdminOrder" component={AdminOrder} options={{ title: 'Order' }} />
+        <Stack.Screen name="Notifications" component={NotificationsScreen} />
         <Stack.Screen name="AgentForm" component={AgentForm} options={{ title: 'Agent' }} />
         <Stack.Screen name="AdminPayments" component={AdminPayments} options={{ title: 'Payments and dues' }} />
         <Stack.Screen name="AdminCash" component={AdminCash} options={{ title: 'Cash from delivery' }} />
@@ -196,6 +202,7 @@ function Root() {
       <Stack.Navigator screenOptions={stackHeader}>
         <Stack.Screen name="GodownTabs" component={GodownTabs} options={{ headerShown: false }} />
         <Stack.Screen name="GodownOrder" component={GodownOrder} options={{ title: 'Order' }} />
+        <Stack.Screen name="Notifications" component={NotificationsScreen} />
       </Stack.Navigator>
     );
   const titles: Record<string, string> = { godown: 'Godown in-charge' };
