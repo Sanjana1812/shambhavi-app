@@ -5,10 +5,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { C, F, R, rupee } from '../theme';
 import { APPROVAL_TONE, bags, Badge, NextStep, Btn, Card, Chip, Empty, Eyebrow, Field, Footer, H2, H3, KV, MaroonCard, Row, Screen, Small, fmtDate } from '../ui';
 import { Approval, Customer, Order, PAY_LABEL, digits10, orderKg, orderTotal, productById } from '../data';
-import { Stage, stageOf, useStore, findStaff, deliveryStaff } from '../store';
+import { Stage, stageOf, useStore, findStaff, deliveryStaff, godownTeam } from '../store';
 import { CustomerInfo } from './agent';
 import { Sheet } from './delivery';
 import { AssignSheet } from './godown';
+import { MoveGodownSheet } from './admin3';
 import { OrderRow } from './orders';
 
 type SF = 'All' | Approval;
@@ -16,7 +17,7 @@ const noOutline = Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : nu
 
 /* ---------- Dashboard ---------- */
 export function AdminDashboard({ navigation }: any) {
-  const { customers, agents, orders, cash, creditRequests, staff } = useStore();
+  const { customers, agents, orders, cash, creditRequests, staff, godowns } = useStore();
   const weekAgo = Date.now() - 7 * 864e5;
   const live = orders.filter(o => !['Cancelled', 'Rejected'].includes(o.status));
   const week = live.filter(o => new Date(o.placedAt).getTime() >= weekAgo);
@@ -29,6 +30,8 @@ export function AdminDashboard({ navigation }: any) {
     { icon: 'person-add-outline', label: 'Customers waiting for approval', n: customers.filter(c => c.approval === 'Pending').length, go: () => navigation.navigate('Customers', { status: 'Pending', agent: 'All' }) },
     { icon: 'bicycle-outline', label: 'Packed, no delivery person yet', n: cnt('Packed'), go: () => navigation.navigate('Orders', { stage: 'Packed' }) },
     { icon: 'cash-outline', label: 'Cash from delivery to count or settle', n: cash.filter(c => c.status === 'Submitted' || (c.status === 'Mismatch' && (c.verified ?? 0) < c.declared && (!c.resolution || (c.resolution === 'Recover' && !c.recovered)))).length, go: () => navigation.navigate('AdminCash') },
+    { icon: 'cube-outline', label: 'Orders a godown is short of stock for', n: orders.filter(o => o.stockShort && ['New', 'Processing'].includes(stageOf(o))).length, go: () => { const o = orders.find(x => x.stockShort && ['New', 'Processing'].includes(stageOf(x))); if (o) navigation.navigate('AdminOrder', { id: o.id }); } },
+    { icon: 'business-outline', label: 'Godowns missing an in-charge or 2 delivery agents', n: godowns.filter(g => g.active && !godownTeam(staff, g.id).ready).length, go: () => navigation.navigate('AdminGodowns') },
     { icon: 'trending-up-outline', label: 'Credit limit requests', n: creditRequests.filter(r => r.status === 'Pending').length, go: () => { const r = creditRequests.find(x => x.status === 'Pending'); if (r) navigation.navigate('AdminCustomer', { id: r.customerId }); } },
   ];
   const n = (k: Approval) => customers.filter(c => c.approval === k).length;
@@ -45,8 +48,7 @@ export function AdminDashboard({ navigation }: any) {
   const next = actions.find(a => a.n > 0);
   const setup = [
     { label: 'Add your first agent', done: agents.length > 0, go: () => navigation.navigate('Agents') },
-    { label: 'Add godown staff', done: staff.some(s => s.role === 'godown'), go: () => navigation.navigate('AdminStaff', { tab: 'godown' }) },
-    { label: 'Add delivery staff', done: staff.some(s => s.role === 'delivery'), go: () => navigation.navigate('AdminStaff', { tab: 'delivery' }) },
+    { label: 'Set up a godown with its in-charge and 2 delivery agents', done: godowns.some(g => g.active && godownTeam(staff, g.id).ready), go: () => navigation.navigate('AdminGodowns') },
   ];
   return (
     <Screen>
@@ -55,7 +57,7 @@ export function AdminDashboard({ navigation }: any) {
 
       {setup.some(x => !x.done) ? (
         <Card style={{ marginTop: 16, borderColor: C.gold, backgroundColor: C.goldSoft }}>
-          <Text style={{ fontFamily: F.label, fontSize: 10.5, letterSpacing: 1.6, color: C.maroon }}>GET STARTED · 3 STEPS</Text>
+          <Text style={{ fontFamily: F.label, fontSize: 10.5, letterSpacing: 1.6, color: C.maroon }}>GET STARTED · {setup.length} STEPS</Text>
           <Text style={{ fontFamily: F.body, fontSize: 13, color: C.maroon, marginTop: 4, marginBottom: 6 }}>Add your team first. Then agents can add shops and orders can start.</Text>
           {setup.map((x, i) => (
             <Pressable key={x.label} onPress={x.go} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11, borderTopWidth: i ? 1 : 0, borderColor: 'rgba(184,146,63,.4)', opacity: pressed ? 0.7 : 1 })}>
@@ -87,6 +89,15 @@ export function AdminDashboard({ navigation }: any) {
           ))}
         </Row>
       </MaroonCard>
+
+      <Row gap={10} style={{ marginTop: 14 }}>
+        {([['today-outline', 'Day Report', 'DayReport'], ['cube-outline', 'Stock Report', 'StockReport']] as const).map(([i, l, to]) => (
+          <Pressable key={to} onPress={() => navigation.navigate(to)} style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderRadius: R.lg, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, opacity: pressed ? 0.8 : 1 })}>
+            <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: C.bg2, alignItems: 'center', justifyContent: 'center' }}><Ionicons name={i} size={18} color={C.maroon} /></View>
+            <Text style={{ flex: 1, fontFamily: F.bodySemi, fontSize: 14, color: C.ink }}>{l}</Text>
+          </Pressable>
+        ))}
+      </Row>
 
       <H3 style={{ marginTop: 22, marginBottom: 10 }}>Needs your action</H3>
       <Card style={{ paddingVertical: 4 }}>
@@ -231,9 +242,11 @@ const REJECT = ['Address could not be verified', 'Duplicate account', 'Incomplet
 const LIMITS = [0, 25000, 50000, 100000];
 
 export function ApproveSheet({ c, open, onClose, mode = 'approve' }: { c?: Customer; open: boolean; onClose: () => void; mode?: 'approve' | 'limit' }) {
-  const { approveCustomer, setCreditLimit } = useStore();
+  const { approveCustomer, setCreditLimit, godowns } = useStore();
   const [limit, setLimit] = useState(String(c?.creditLimit ?? 0));
-  useEffect(() => { setLimit(String(c?.creditLimit ?? 0)); }, [c?.id, open]);
+  const running = godowns.filter(g => g.active);
+  const [gid, setGid] = useState<string>(c?.godownId ?? running[0]?.id ?? '');
+  useEffect(() => { setLimit(String(c?.creditLimit ?? 0)); setGid(c?.godownId ?? running[0]?.id ?? ''); }, [c?.id, open]);
   if (!c) return null;
   const lim = Number(limit) || 0;
   return (
@@ -248,8 +261,18 @@ export function ApproveSheet({ c, open, onClose, mode = 'approve' }: { c?: Custo
       <Row gap={8} style={{ marginTop: 10, flexWrap: 'wrap' }}>
         {LIMITS.map(l => <Chip key={l} label={l ? rupee(l) : 'No credit'} on={lim === l} onPress={() => setLimit(String(l))} />)}
       </Row>
+      {mode === 'approve' ? (
+        <>
+          <Text style={{ fontFamily: F.label, fontSize: 10.5, letterSpacing: 1.4, color: C.mute, marginTop: 16, marginBottom: 6 }}>SERVED FROM GODOWN</Text>
+          <Row gap={8} style={{ flexWrap: 'wrap' }}>
+            {running.map(g => <Chip key={g.id} label={`${g.code} · ${g.name.replace(' Godown', '')}`} on={gid === g.id} onPress={() => setGid(g.id)} />)}
+          </Row>
+          {!running.length ? <Small style={{ color: C.red, marginTop: 6 }}>No godown is running yet. Set one up in More → Godowns first.</Small> : null}
+        </>
+      ) : null}
       <Btn title={mode === 'limit' ? `Save ${lim ? rupee(lim) : 'no credit'}` : `Approve${lim ? ` with ${rupee(lim)} credit` : ' · no credit'}`} icon="checkmark" full style={{ marginTop: 20 }}
-        onPress={() => { mode === 'limit' ? setCreditLimit(c.id, lim) : approveCustomer(c.id, lim); onClose(); }} />
+        disabled={mode === 'approve' && !gid}
+        onPress={() => { mode === 'limit' ? setCreditLimit(c.id, lim) : approveCustomer(c.id, lim, gid); onClose(); }} />
     </Sheet>
   );
 }
@@ -381,7 +404,9 @@ export function AdminCustomer({ navigation, route }: any) {
   const req = allReq.find(r => r.customerId === route.params.id && r.status === 'Pending');
   const allOrders = useStore(s => s.orders);
   const custOrders = React.useMemo(() => allOrders.filter(o => o.customerId === route.params.id).sort((a, b) => b.placedAt.localeCompare(a.placedAt)), [allOrders, route.params.id]);
-  const [sheet, setSheet] = useState<'approve' | 'reject' | 'limit' | null>(null);
+  const [sheet, setSheet] = useState<'approve' | 'reject' | 'limit' | 'godown' | null>(null);
+  const godowns = useStore(st => st.godowns);
+  const setCustomerGodown = useStore(st => st.setCustomerGodown);
   const [limit, setLimit] = useState('0');
   const [reason, setReason] = useState('');
   const [other, setOther] = useState('');
@@ -435,6 +460,12 @@ export function AdminCustomer({ navigation, route }: any) {
           <KV k="Outstanding" v={rupee(c.outstanding)} />
           <KV k="Available" v={rupee(Math.max(0, c.creditLimit - c.outstanding))} />
           <KV k="Account" v={c.status === 'Active' ? 'Active' : 'On hold'} />
+          <Pressable onPress={() => setSheet('godown')}>
+            <Row style={{ justifyContent: 'space-between', paddingVertical: 6 }}>
+              <Small>Served from</Small>
+              <Text style={{ fontFamily: F.bodySemi, fontSize: 14, color: c.godownId ? C.ink : C.red }}>{godowns.find(g => g.id === c.godownId)?.code ?? 'No godown'} <Text style={{ color: C.gold, fontFamily: F.bodyMed }}>Change</Text></Text>
+            </Row>
+          </Pressable>
           <Row gap={10} style={{ marginTop: 12 }}>
             <Btn title="Change limit" icon="create-outline" small variant="outline" style={{ flex: 1 }} onPress={() => { setLimit(String(c.creditLimit)); setSheet('limit'); }} />
             <Btn title={c.status === 'Active' ? 'Put on hold' : 'Reactivate'} icon={c.status === 'Active' ? 'pause' : 'play'} small variant={c.status === 'Active' ? 'ghost' : 'primary'} style={{ flex: 1 }}
@@ -452,19 +483,13 @@ export function AdminCustomer({ navigation, route }: any) {
         </>
       ) : null}
 
-      <Sheet open={sheet === 'approve' || sheet === 'limit'} onClose={() => setSheet(null)}>
-        <H3>{sheet === 'limit' ? 'Change credit limit' : `Approve ${c.name}?`}</H3>
-        <Small style={{ marginTop: 4, marginBottom: 16 }}>Set the credit limit. Use ₹0 for cash or advance only. You can change it later.</Small>
-        <Text style={{ fontFamily: F.label, fontSize: 10.5, letterSpacing: 1.4, color: C.mute, marginBottom: 6 }}>CREDIT LIMIT</Text>
-        <Row gap={6} style={{ borderWidth: 1, borderColor: C.line, borderRadius: R.md, backgroundColor: C.card, paddingHorizontal: 14, height: 52 }}>
-          <Text style={{ fontFamily: F.price, fontSize: 20, color: C.mute }}>₹</Text>
-          <TextInput value={limit} onChangeText={t => setLimit(t.replace(/\D/g, ''))} keyboardType="number-pad" style={[{ flex: 1, fontFamily: F.price, fontSize: 20, color: C.ink }, noOutline]} />
+      <ApproveSheet c={c} open={sheet === 'approve' || sheet === 'limit'} mode={sheet === 'limit' ? 'limit' : 'approve'} onClose={() => setSheet(null)} />
+      <Sheet open={sheet === 'godown'} onClose={() => setSheet(null)}>
+        <H3>Which godown serves this shop?</H3>
+        <Small style={{ marginTop: 4, marginBottom: 14 }}>New orders from {c.name} will be packed and delivered from here. Orders already placed stay where they are.</Small>
+        <Row gap={8} style={{ flexWrap: 'wrap' }}>
+          {godowns.filter(g => g.active).map(g => <Chip key={g.id} label={`${g.code} · ${g.name.replace(' Godown', '')}`} on={c.godownId === g.id} onPress={() => { setCustomerGodown(c.id, g.id); setSheet(null); }} />)}
         </Row>
-        <Row gap={8} style={{ marginTop: 10, flexWrap: 'wrap' }}>
-          {LIMITS.map(l => <Chip key={l} label={l ? rupee(l) : 'No credit'} on={lim === l} onPress={() => setLimit(String(l))} />)}
-        </Row>
-        <Btn title={sheet === 'limit' ? `Save ${lim ? rupee(lim) : 'no credit'}` : `Approve${lim ? ` with ${rupee(lim)} credit` : ''}`} icon="checkmark" full style={{ marginTop: 20 }}
-          onPress={() => { sheet === 'limit' ? setCreditLimit(c.id, lim) : approveCustomer(c.id, lim); setSheet(null); }} />
       </Sheet>
 
       <Sheet open={sheet === 'reject'} onClose={() => setSheet(null)}>
@@ -569,11 +594,16 @@ export function AdminMore({ navigation }: any) {
   const { logout, customers, cash, staff } = useStore();
   const dues = customers.reduce((s, c) => s + c.outstanding, 0);
   const toCount = cash.filter(c => c.status === 'Submitted').length;
+  const { godowns, orders } = useStore();
+  const notReady = godowns.filter(g => g.active && !godownTeam(staff, g.id).ready).length;
   const items: { icon: keyof typeof Ionicons.glyphMap; label: string; sub: string; to: string; n?: number }[] = [
+    { icon: 'today-outline', label: 'Day Report', sub: "Today's orders, deliveries, cash and sales", to: 'DayReport' },
+    { icon: 'cube-outline', label: 'Stock Report', sub: 'Bags in each godown, low stock, in and out', to: 'StockReport' },
+    { icon: 'business-outline', label: 'Godowns', sub: `${godowns.length} godown${godowns.length === 1 ? '' : 's'} · in-charge and delivery agents`, to: 'AdminGodowns', n: notReady },
     { icon: 'wallet-outline', label: 'Payments and dues', sub: `${rupee(dues)} due · record payments`, to: 'AdminPayments' },
     { icon: 'cash-outline', label: 'Cash from delivery', sub: toCount ? `${toCount} hand-over${toCount > 1 ? 's' : ''} to count` : 'All counted', to: 'AdminCash', n: toCount },
     { icon: 'bar-chart-outline', label: 'Reports', sub: 'Sales by rice, agent and area', to: 'AdminReports' },
-    { icon: 'people-outline', label: 'Staff', sub: `${staff.filter(s => s.role === 'delivery').length} delivery · ${staff.filter(s => s.role === 'godown').length} godown`, to: 'AdminStaff' },
+    { icon: 'people-outline', label: 'Staff', sub: `${staff.filter(s => s.role === 'delivery').length} delivery agents · ${staff.filter(s => s.role === 'godown').length} in-charges`, to: 'AdminStaff' },
   ];
   return (
     <Screen>
@@ -713,6 +743,8 @@ export function AdminOrder({ navigation, route }: any) {
   const c = useStore(s => s.customers.find(x => x.id === o?.customerId));
   const agents = useStore(s => s.agents);
   const { approveOrder, rejectOrder, adminCancel, recallToGodown } = useStore();
+  const godowns = useStore(st => st.godowns);
+  const [moving, setMoving] = useState(false);
   const [sheet, setSheet] = useState<'reject' | 'cancel' | 'assign' | 'recall' | null>(null);
   const [reason, setReason] = useState('');
   if (!o || !c) return <Screen><Empty icon="receipt-outline" title="Order not found" /></Screen>;
@@ -736,7 +768,7 @@ export function AdminOrder({ navigation, route }: any) {
         <View style={{ flex: 1 }}>
           <Eyebrow>{o.invoiceNo ?? 'No invoice yet'}</Eyebrow>
           <H2 style={{ marginTop: 2 }}>{o.orderNo}</H2>
-          <Small>Placed {fmtDate(o.placedAt)}</Small>
+          <Small>Placed {fmtDate(o.placedAt)} · {godowns.find(g => g.id === o.godownId)?.code ?? 'no godown'}</Small>
         </View>
         <Badge label={o.status} />
       </Row>
@@ -765,6 +797,19 @@ export function AdminOrder({ navigation, route }: any) {
         </Row>
       </Card>
 
+      {['Approval', 'New', 'Processing'].includes(st) ? (
+        <Card style={{ marginTop: 14, ...(o.stockShort ? { backgroundColor: '#F6D6D2', borderColor: C.red } : {}) }}>
+          <Row gap={12}>
+            <Ionicons name={o.stockShort ? 'alert-circle' : 'business-outline'} size={20} color={o.stockShort ? C.red : C.gold} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontFamily: F.bodySemi, fontSize: 14.5, color: o.stockShort ? C.red : C.ink }}>{o.stockShort ? 'Godown is short of bags' : `Packing at ${godowns.find(g => g.id === o.godownId)?.code ?? '-'}`}</Text>
+              <Small>{godowns.find(g => g.id === o.godownId)?.name}</Small>
+            </View>
+            <Btn title="Move" icon="swap-horizontal" small variant={o.stockShort ? 'primary' : 'outline'} onPress={() => setMoving(true)} />
+          </Row>
+        </Card>
+      ) : null}
+      <MoveGodownSheet order={o} open={moving} onClose={() => setMoving(false)} />
       <H3 style={{ marginTop: 20, marginBottom: 10 }}>Items</H3>
       <Card style={{ paddingVertical: 6 }}>
         {o.lines.map((l, i) => (

@@ -59,6 +59,7 @@ function PayPill({ o, big }: { o: Order; big?: boolean }) {
 export function DeliveryToday({ navigation }: any) {
   const { me, orders, cash } = useStore();
   const agent = findStaff(me)!;
+  const godownCode = useStore(st => st.godowns.find(g => g.id === agent?.godownId)?.code);
   const run = useMyRun();
   const [tab, setTab] = useState<Stage>('pickup');
   const counts = { pickup: 0, way: 0, done: 0 } as Record<Stage, number>;
@@ -78,7 +79,7 @@ export function DeliveryToday({ navigation }: any) {
       <H2 style={{ marginTop: 2 }}>Namaskara, {agent.name}</H2>
       <Row gap={6} style={{ marginTop: 6 }}>
         <Ionicons name="car-outline" size={14} color={C.mute} />
-        <Small>{agent.vehicle}</Small>
+        <Small>{agent.vehicle}{godownCode ? ` · ${godownCode}` : ''}</Small>
       </Row>
       <View style={{ marginTop: 14 }}>
         {counts.pickup ? <NextStep icon="cube" title={`Pick up ${counts.pickup} order${counts.pickup > 1 ? 's' : ''} from the godown`} sub="Open each one and tap Picked up" onPress={() => setTab('pickup')} />

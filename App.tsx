@@ -27,6 +27,7 @@ import { AgentHome, AgentCustomers, AgentCustomer, AddCustomer, CustomerAdded, A
 import { AdminDashboard, AdminCustomers, AdminCustomer, AdminAgents, AgentForm, AdminMore, AdminOrders, AdminOrder } from './src/screens/admin';
 import { AdminPayments, AdminCash, AdminReports, AdminStaff, StaffForm } from './src/screens/admin2';
 import { NotificationsScreen } from './src/screens/notify';
+import { AdminGodowns, GodownForm, StockReport, DayReport } from './src/screens/admin3';
 import { GodownQueue, GodownOrder, GodownStock, GodownProfile } from './src/screens/godown';
 import { Account, Dues, Payments, Invoices, Notifications, PayDues, Gateway } from './src/screens/account';
 
@@ -126,7 +127,7 @@ function GodownTabs() {
   return (
     <Tab.Navigator screenOptions={({ route }) => ({ header: p => <RoleHeader tag="GODOWN" icon="cube" navigation={p.navigation} />, ...tabBar(route) })}>
       <Tab.Screen name="Queue" component={GodownQueue} />
-      <Tab.Screen name="Stock" component={GodownStock} options={{ title: 'Going out' }} />
+      <Tab.Screen name="Stock" component={GodownStock} options={{ title: 'Stock' }} />
       <Tab.Screen name="GProfile" component={GodownProfile} options={{ title: 'Profile' }} />
     </Tab.Navigator>
   );
@@ -195,6 +196,10 @@ function Root() {
         <Stack.Screen name="AdminReports" component={AdminReports} options={{ title: 'Reports' }} />
         <Stack.Screen name="AdminStaff" component={AdminStaff} options={{ title: 'Staff' }} />
         <Stack.Screen name="StaffForm" component={StaffForm} options={{ title: 'Staff' }} />
+        <Stack.Screen name="AdminGodowns" component={AdminGodowns} options={{ title: 'Godowns' }} />
+        <Stack.Screen name="GodownForm" component={GodownForm} options={{ title: 'Godown' }} />
+        <Stack.Screen name="StockReport" component={StockReport} options={{ title: 'Stock Report' }} />
+        <Stack.Screen name="DayReport" component={DayReport} options={{ title: 'Day Report' }} />
       </Stack.Navigator>
     );
   if (role === 'godown')

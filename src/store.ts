@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import {
   CUSTOMERS, Customer, AGENTS, Agent, digits10, Order, OrderStatus, PackSize, PaymentMethod, SEED_CASH, SEED_LEDGER,
   SEED_ORDERS, SEED_PAYMENTS, CashSubmission, LedgerEntry, Payment, productById, priceOf, orderTotal, DeliveryProof, STAFF, Staff, PAY_LABEL,
+  GODOWNS, Godown, SEED_STOCK, StockMove, StockKind, LOW_STOCK_DEFAULT,
 } from './data';
 
 export type Role = 'customer' | 'agent' | 'godown' | 'delivery' | 'admin';
@@ -24,6 +25,9 @@ type State = {
   cash: CashSubmission[];
   notes: Note[];
   creditRequests: CreditRequest[];
+  godowns: Godown[];
+  stock: StockMove[];
+  minLevels: Record<string, number>; // `${godownId}|${productId}|${kg}` -> low-stock level in bags
   toast: { id: number; productId: string; kg: PackSize; qty: number } | null;
   hideToast: () => void;
   login: (role: Role, phone: string, id?: string) => void;
@@ -42,7 +46,7 @@ type State = {
   handOver: () => CashSubmission | null;
   // Agent + admin: customer onboarding
   addCustomer: (c: NewCustomer) => Customer;
-  approveCustomer: (id: string, creditLimit: number) => void;
+  approveCustomer: (id: string, creditLimit: number, godownId?: string) => void;
   rejectCustomer: (id: string, reason: string) => void;
   saveAgent: (a: Omit<Agent, 'id' | 'joined'> & { id?: string }) => Agent;
   setCreditLimit: (id: string, limit: number) => void;
@@ -52,7 +56,7 @@ type State = {
   rejectOrder: (id: string, reason: string) => void;
   adminCancel: (id: string, reason: string) => void;
   startProcessing: (id: string) => void;
-  markPacked: (id: string) => void;
+  markPacked: (id: string) => { ok: boolean; short: { productId: string; kg: PackSize; need: number; have: number }[] };
   assignDelivery: (id: string, deliveryId: string) => void;
   // Money + staff
   recordPayment: (customerId: string, amount: number, mode: string, ref?: string) => void;
@@ -68,6 +72,13 @@ type State = {
   requestDeletion: () => void;
   readNote: (id: string) => void;
   readAll: () => void;
+  // Godowns and stock
+  saveGodown: (g: Omit<Godown, 'id' | 'code' | 'joined'> & { id?: string }) => Godown;
+  addStock: (godownId: string, items: { productId: string; kg: PackSize; qty: number }[], note?: string) => void;
+  adjustStock: (godownId: string, productId: string, kg: PackSize, qty: number, reason: string) => void;
+  setMinLevel: (godownId: string, productId: string, kg: PackSize, level: number) => void;
+  moveOrderGodown: (orderId: string, godownId: string) => void;
+  setCustomerGodown: (customerId: string, godownId: string) => void;
 };
 export type NewCustomer = Pick<Customer, 'name' | 'owner' | 'phone' | 'address' | 'area' | 'gstin' | 'notes'>;
 
@@ -89,6 +100,9 @@ export const useStore = create<State>((set, get) => ({
   cash: SEED_CASH,
   notes: [],
   creditRequests: [],
+  godowns: GODOWNS,
+  stock: SEED_STOCK,
+  minLevels: {},
   toast: null,
   hideToast: () => set({ toast: null }),
 
@@ -127,6 +141,7 @@ export const useStore = create<State>((set, get) => ({
       status: overLimit ? 'Pending Approval' : 'Order Placed',
       payStatus: method === 'advance' ? 'Paid' : method === 'credit' ? 'On Credit' : 'Unpaid',
       address: cust.address,
+      godownId: cust.godownId,
       timeline: [
         { status: 'Order Placed', at, note: method === 'advance' ? `Paid online${paymentRef ? ` · ${paymentRef}` : ''}` : undefined },
         ...(overLimit ? [{ status: 'Pending Approval' as OrderStatus, at, note: 'Order is above your available credit, sent to admin' }] : []),
@@ -264,8 +279,8 @@ export const useStore = create<State>((set, get) => ({
     notify([{ to: 'admin', icon: 'person-add', title: 'New customer to approve', body: `${cust.name} · added by ${s.agents.find(a => a.id === s.me)?.name ?? s.me} (${s.me})`, link: { screen: 'AdminCustomer', params: { id: cust.id } } }]);
     return cust;
   },
-  approveCustomer: (id, creditLimit) => {
-    set(s => ({ customers: s.customers.map(c => (c.id === id ? { ...c, approval: 'Approved', creditLimit, rejectReason: undefined, reviewedAt: now() } : c)) }));
+  approveCustomer: (id, creditLimit, godownId) => {
+    set(s => ({ customers: s.customers.map(c => (c.id === id ? { ...c, approval: 'Approved', creditLimit, godownId: godownId ?? c.godownId, rejectReason: undefined, reviewedAt: now() } : c)) }));
     const c = get().customers.find(x => x.id === id)!;
     notify([
       { to: 'agent', toId: c.agentId, icon: 'checkmark-circle', title: 'Customer approved', body: `${c.name} can log in now with ${c.phone}.${creditLimit ? ` Credit ${rupeeText(creditLimit)}.` : ''}`, link: { screen: 'AgentCustomer', params: { id } } },
@@ -303,6 +318,7 @@ export const useStore = create<State>((set, get) => ({
   adminCancel: (id, reason) => {
     const o = get().orders.find(x => x.id === id)!;
     uncharge(id);
+    restock(o, `Cancelled: ${reason}`);
     get().advance(id, 'Cancelled', { payStatus: o.payStatus === 'Paid' ? 'Refunded' : o.payStatus }, `Cancelled by admin: ${reason}`);
     const c = custOf(o);
     notify([
@@ -324,11 +340,32 @@ export const useStore = create<State>((set, get) => ({
   sendBackUnpicked: deliveryId => {
     const list = get().orders.filter(o => o.deliveryId === deliveryId && o.status === 'Assigned for Delivery' && !o.pickedUpAt);
     list.forEach(o => set(s => ({ orders: s.orders.map(x => (x.id === o.id ? { ...x, status: 'Packed', deliveryId: undefined, timeline: [...x.timeline, { status: 'Packed' as OrderStatus, at: now(), note: 'Delivery person removed · assign again' }] } : x)) })));
-    if (list.length) notify([{ to: 'godown', icon: 'bicycle', title: `${list.length} order${list.length > 1 ? 's' : ''} need a new delivery person`, body: list.map(o => o.orderNo).join(', ') }]);
+    if (list.length) notify([{ to: 'godown', toId: list[0].godownId, icon: 'bicycle', title: `${list.length} order${list.length > 1 ? 's' : ''} need a new delivery person`, body: list.map(o => o.orderNo).join(', ') }]);
     return list.length;
   },
   startProcessing: id => get().advance(id, 'Processing', {}, `${staffName(get().me)}, godown`),
-  markPacked: id => get().advance(id, 'Packed', {}, 'Packed and invoiced'),
+  markPacked: id => {
+    const s = get();
+    const o = s.orders.find(x => x.id === id)!;
+    const g = o.godownId;
+    const short = o.lines.map(l => ({ productId: l.productId, kg: l.kg, need: l.qty, have: g ? stockOf(s.stock, g, l.productId, l.kg) : 0 })).filter(x => x.have < x.need);
+    if (short.length) {
+      // Not enough bags here: don't pack. Tell the admin once so they can move the order to another godown.
+      if (!o.stockShort) {
+        set(st => ({ orders: st.orders.map(x => (x.id === id ? { ...x, stockShort: now() } : x)) }));
+        const gd = s.godowns.find(x => x.id === g);
+        notify([{ to: 'admin', icon: 'alert-circle', title: 'Not enough stock to pack', body: `${o.orderNo} at ${gd?.code ?? 'godown'}: ${short.map(x => `${productById(x.productId).name} ${x.kg} kg needs ${x.need}, has ${x.have}`).join('; ')}. Move it to another godown or add stock.`, link: { screen: 'AdminOrder', params: { id } } }]);
+      }
+      return { ok: false, short };
+    }
+    const by = staffName(s.me);
+    const at = now();
+    const moves: StockMove[] = o.lines.map((l, i) => ({ id: `mv${Date.now()}-${i}`, godownId: g!, productId: l.productId, kg: l.kg, qty: -l.qty, kind: 'Packed', ref: o.orderNo, by, at }));
+    set(st => ({ stock: [...moves, ...st.stock], orders: st.orders.map(x => (x.id === id ? { ...x, stockShort: undefined } : x)) }));
+    get().advance(id, 'Packed', {}, 'Packed and invoiced');
+    checkLow(g!, o.lines.map(l => [l.productId, l.kg] as [string, PackSize]));
+    return { ok: true, short: [] };
+  },
   assignDelivery: (id, deliveryId) => {
     const d = get().staff.find(x => x.id === deliveryId)!;
     const o = get().orders.find(x => x.id === id)!;
@@ -400,6 +437,42 @@ export const useStore = create<State>((set, get) => ({
     const c = s.customers.find(x => x.id === s.me)!;
     notify([{ to: 'admin', icon: 'trash', title: 'Account deletion request', body: `${c.name} (${c.code}) asked to delete their account.`, link: { screen: 'AdminCustomer', params: { id: c.id } } }]);
   },
+  saveGodown: g => {
+    const s = get();
+    if (g.id) {
+      const upd = { ...s.godowns.find(x => x.id === g.id)!, ...g } as Godown;
+      set({ godowns: s.godowns.map(x => (x.id === g.id ? upd : x)) });
+      return upd;
+    }
+    const n = Math.max(0, ...s.godowns.map(x => Number(x.code.replace(/\D/g, '')))) + 1;
+    const created: Godown = { ...g, id: 'g' + Date.now().toString(36), code: 'GD' + String(n).padStart(3, '0'), joined: now(), active: false };
+    set({ godowns: [...s.godowns, created] });
+    return created;
+  },
+  addStock: (godownId, items, note) => {
+    const by = staffName(get().me), at = now();
+    const moves: StockMove[] = items.filter(i => i.qty > 0).map((i, k) => ({ id: `mv${Date.now()}-${k}`, godownId, productId: i.productId, kg: i.kg, qty: i.qty, kind: 'Received', note: note || 'Received from mill', by, at }));
+    set(s => ({ stock: [...moves, ...s.stock] }));
+  },
+  adjustStock: (godownId, productId, kg, qty, reason) => {
+    const mv: StockMove = { id: `mv${Date.now()}`, godownId, productId, kg, qty, kind: 'Adjusted', note: reason, by: staffName(get().me), at: now() };
+    set(s => ({ stock: [mv, ...s.stock] }));
+    if (qty < 0) checkLow(godownId, [[productId, kg]]);
+  },
+  setMinLevel: (godownId, productId, kg, level) => set(s => ({ minLevels: { ...s.minLevels, [`${godownId}|${productId}|${kg}`]: level } })),
+  moveOrderGodown: (orderId, godownId) => {
+    const s = get();
+    const o = s.orders.find(x => x.id === orderId)!;
+    const from = s.godowns.find(g => g.id === o.godownId), to = s.godowns.find(g => g.id === godownId)!;
+    set({ orders: s.orders.map(x => (x.id === orderId ? { ...x, godownId, stockShort: undefined, status: x.status === 'Processing' ? 'Order Placed' : x.status, timeline: [...x.timeline, { status: x.status === 'Processing' ? 'Order Placed' as OrderStatus : x.status, at: now(), note: `Moved from ${from?.code ?? '-'} to ${to.code} by admin` }] } : x)) });
+    const c = custOf(o);
+    notify([
+      { to: 'godown', toId: godownId, icon: 'cube', title: 'Order moved to your godown', body: `${o.orderNo} · ${c?.name}. Please pack it.`, link: { screen: 'GodownOrder', params: { id: orderId } } },
+      ...(from ? [{ to: 'godown' as Role, toId: from.id, icon: 'swap-horizontal', title: 'Order moved to another godown', body: `${o.orderNo} will be packed at ${to.code}. Nothing to do.` }] : []),
+    ]);
+  },
+  setCustomerGodown: (customerId, godownId) => set(s => ({ customers: s.customers.map(c => (c.id === customerId ? { ...c, godownId } : c)) })),
+
   readNote: id => set(s => ({ notes: s.notes.map(n => (n.id === id ? { ...n, read: true } : n)) })),
   readAll: () => set(s => ({ notes: s.notes.map(n => (isMine(n, s.role, s.me) ? { ...n, read: true } : n)) })),
 
@@ -452,14 +525,50 @@ let noteSeq = 0;
 // Notifications for every role. Admin and Godown messages go to everyone in that role; others go to one person.
 function notify(list: { to: Role; toId?: string; title: string; body: string; icon: string; link?: { screen: string; params?: any } }[]) {
   const at = now();
-  const notes: Note[] = list.filter(n => n.to === 'admin' || n.to === 'godown' || n.toId).map(n => ({ ...n, id: 'n' + Date.now() + '-' + noteSeq++, at, read: false }));
+  const orders = useStore.getState().orders;
+  // A godown message goes to the godown that holds that order (resolved from the order it links to).
+  const withGodown = list.map(n => (n.to === 'godown' && !n.toId && n.link?.params?.id ? { ...n, toId: orders.find(o => o.id === n.link!.params.id)?.godownId } : n));
+  const notes: Note[] = withGodown.filter(n => n.to === 'admin' || n.toId).map(n => ({ ...n, id: 'n' + Date.now() + '-' + noteSeq++, at, read: false }));
   if (notes.length) useStore.setState(s => ({ notes: [...notes, ...s.notes] }));
 }
-export const isMine = (n: Note, role: Role | null, me: string) => n.to === role && (n.to === 'admin' || n.to === 'godown' || n.toId === me);
+export const isMine = (n: Note, role: Role | null, me: string) =>
+  n.to === role && (n.to === 'admin' || (n.to === 'godown' ? n.toId === useStore.getState().staff.find(x => x.id === me)?.godownId : n.toId === me));
 export const findStaffByPhone = (role: Role, phone: string) => useStore.getState().staff.find(x => x.role === role && digits10(x.phone) === digits10(phone));
 const staffName = (id: string) => useStore.getState().staff.find(x => x.id === id)?.name ?? 'Admin';
 export const findStaff = (id?: string) => (id ? useStore.getState().staff.find(x => x.id === id) : undefined);
-export const deliveryStaff = (all = false) => useStore.getState().staff.filter(s => s.role === 'delivery' && (all || s.active !== false));
+export const deliveryStaff = (all = false, godownId?: string) => useStore.getState().staff.filter(s => s.role === 'delivery' && (all || s.active !== false) && (!godownId || s.godownId === godownId));
+
+// ---- Stock helpers: stock = sum of movements for one godown, rice and bag size.
+export const stockKey = (productId: string, kg: PackSize) => `${productId}|${kg}`;
+export const stockOf = (moves: StockMove[], godownId: string, productId: string, kg: PackSize) =>
+  moves.reduce((t, m) => (m.godownId === godownId && m.productId === productId && m.kg === kg ? t + m.qty : t), 0);
+export const minLevelOf = (levels: Record<string, number>, godownId: string, productId: string, kg: PackSize) => levels[`${godownId}|${productId}|${kg}`] ?? LOW_STOCK_DEFAULT;
+export const myGodownId = () => { const s = useStore.getState(); return s.staff.find(x => x.id === s.me)?.godownId; };
+// A godown can run only with one active in-charge and at least two active delivery staff.
+export const godownTeam = (staff: Staff[], godownId: string) => {
+  const incharge = staff.find(x => x.role === 'godown' && x.godownId === godownId && x.active !== false);
+  const delivery = staff.filter(x => x.role === 'delivery' && x.godownId === godownId && x.active !== false);
+  return { incharge, delivery, ready: !!incharge && delivery.length >= 2 };
+};
+function checkLow(godownId: string, items: [string, PackSize][]) {
+  const s = useStore.getState();
+  const g = s.godowns.find(x => x.id === godownId);
+  const low = items.filter(([p, kg]) => { const have = stockOf(s.stock, godownId, p, kg); return have < minLevelOf(s.minLevels, godownId, p, kg); });
+  if (!low.length) return;
+  const text = low.map(([p, kg]) => `${productById(p).name} ${kg} kg: ${stockOf(s.stock, godownId, p, kg)} bags`).join(', ');
+  notify([
+    { to: 'admin', icon: 'warning', title: `Low stock at ${g?.code}`, body: text, link: { screen: 'StockReport', params: { godownId } } },
+    { to: 'godown', toId: godownId, icon: 'warning', title: 'Low stock', body: `${text}. Ask for more bags.`, link: { screen: 'GodownTabs', params: { screen: 'Stock' } } },
+  ]);
+}
+// Bags of a packed order that never left go back into that godown's stock.
+function restock(o: Order, note: string) {
+  const packed = o.timeline.some(t => t.status === 'Packed') && !['Delivered', 'Completed', 'Cancelled', 'Rejected'].includes(o.status);
+  if (!packed || !o.godownId) return;
+  const by = staffName(useStore.getState().me), at = now();
+  const moves: StockMove[] = o.lines.map((l, i) => ({ id: `mv${Date.now()}-r${i}`, godownId: o.godownId!, productId: l.productId, kg: l.kg, qty: l.qty, kind: 'Returned', ref: o.orderNo, note, by, at }));
+  useStore.setState(s => ({ stock: [...moves, ...s.stock] }));
+}
 
 // Credit orders add to the customer's outstanding once accepted (within limit, or approved by admin).
 function charge(orderId: string) {

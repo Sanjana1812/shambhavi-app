@@ -8,6 +8,7 @@ import { CashSubmission, Customer, PRODUCTS, Staff, digits10, orderKg, orderTota
 import { useStore } from '../store';
 import { Sheet } from './delivery';
 import { SimpleTabs } from './admin';
+import { GodownChips } from './admin3';
 
 const noOutline = Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : null;
 const Label = ({ children }: { children: string }) => <Text style={{ fontFamily: F.label, fontSize: 10.5, letterSpacing: 1.4, color: C.mute, marginBottom: 6 }}>{children}</Text>;
@@ -306,17 +307,21 @@ export function AdminReports() {
 export function AdminStaff({ navigation, route }: any) {
   const { staff, orders } = useStore();
   const [tab, setTab] = useState<'delivery' | 'godown'>(route.params?.tab ?? 'delivery');
-  const list = staff.filter(s => s.role === tab);
+  const godowns = useStore(st => st.godowns);
+  const [g, setG] = useState('all');
+  const list = staff.filter(s => s.role === tab && (g === 'all' || s.godownId === g));
+  const code = (id?: string) => godowns.find(x => x.id === id)?.code;
   return (
     <Screen>
       <Row style={{ justifyContent: 'space-between' }}>
         <Small>Tap a person to edit or deactivate.</Small>
-        <Btn title={tab === 'delivery' ? 'New delivery' : 'New godown'} icon="add" small onPress={() => navigation.navigate('StaffForm', { role: tab })} />
+        <Btn title={tab === 'delivery' ? 'New delivery agent' : 'New in-charge'} icon="add" small onPress={() => navigation.navigate('StaffForm', { role: tab, godownId: g === 'all' ? undefined : g })} />
       </Row>
       <View style={{ marginTop: 14 }}>
+        <View style={{ marginBottom: 12 }}><GodownChips value={g} onChange={setG} /></View>
         <SimpleTabs value={tab} onChange={setTab} tabs={[
-          { k: 'delivery', l: 'Delivery', n: staff.filter(s => s.role === 'delivery').length },
-          { k: 'godown', l: 'Godown', n: staff.filter(s => s.role === 'godown').length },
+          { k: 'delivery', l: 'Delivery agents', n: staff.filter(s => s.role === 'delivery').length },
+          { k: 'godown', l: 'Godown in-charges', n: staff.filter(s => s.role === 'godown').length },
         ]} />
       </View>
       <View style={{ height: 16 }} />
@@ -336,7 +341,7 @@ export function AdminStaff({ navigation, route }: any) {
                   <Text style={{ fontFamily: F.bodySemi, fontSize: 15, color: C.ink, flex: 1 }} numberOfLines={1}>{s.name}</Text>
                   <Badge label={on ? 'Active' : 'Inactive'} />
                 </Row>
-                <Small>{s.phone}{s.vehicle ? ` · ${s.vehicle}` : ''}</Small>
+                <Small>{code(s.godownId) ?? 'No godown'} · {s.phone}{s.vehicle ? ` · ${s.vehicle}` : ''}</Small>
                 {s.role === 'delivery' ? <Small style={{ marginTop: 2 }}>{road} on the road · {done} delivered</Small> : null}
               </View>
             </Row>
@@ -355,29 +360,57 @@ export function StaffForm({ navigation, route }: any) {
   const [phone, setPhone] = useState(existing ? digits10(existing.phone) : '');
   const [vehicle, setVehicle] = useState(existing?.vehicle ?? '');
   const [active, setActive] = useState(existing?.active !== false);
+  const [godownId, setGodownId] = useState<string>(existing?.godownId ?? route.params?.godownId ?? '');
   const [tried, setTried] = useState(false);
+  const godowns = useStore(st => st.godowns);
+  const gName = (id?: string) => { const g = godowns.find(x => x.id === id); return g ? `${g.code} · ${g.name}` : ''; };
+  // One in-charge per godown: picking a godown that has one means replacing them.
+  const current = role === 'godown' && godownId ? staff.find(x => x.role === 'godown' && x.godownId === godownId && x.active !== false && x.id !== existing?.id) : undefined;
+  // A godown needs at least two active delivery agents.
+  const oldG = existing?.godownId;
+  const leaving = role === 'delivery' && existing && existing.active !== false && oldG && (godownId !== oldG || !active);
+  const leftBehind = leaving ? staff.filter(x => x.role === 'delivery' && x.godownId === oldG && x.active !== false && x.id !== existing!.id).length : 2;
   const dup = phone.length === 10 ? staff.find(s => s.id !== existing?.id && digits10(s.phone) === phone) : undefined;
-  const err = !name.trim() ? 'Enter the name' : phone.length !== 10 ? 'Enter a 10-digit mobile number' : dup ? `Number already used by ${dup.name}` : role === 'delivery' && !vehicle.trim() ? 'Enter the vehicle number' : '';
-  useEffect(() => { navigation.setOptions({ title: existing ? `Edit ${existing.name}` : role === 'delivery' ? 'New delivery person' : 'New godown staff' }); }, []);
+  const err = !name.trim() ? 'Enter the name' : phone.length !== 10 ? 'Enter a 10-digit mobile number' : dup ? `Number already used by ${dup.name}` : role === 'delivery' && !vehicle.trim() ? 'Enter the vehicle number' : role !== 'admin' && !godownId ? 'Select the godown' : '';
+  useEffect(() => { navigation.setOptions({ title: existing ? `Edit ${existing.name}` : role === 'delivery' ? 'New delivery agent' : 'New godown in-charge' }); }, []);
   const { orders, sendBackUnpicked } = useStore();
   const onRoad = existing ? orders.filter(o => o.deliveryId === existing.id && (o.status === 'Out for Delivery' || (o.status === 'Assigned for Delivery' && o.pickedUpAt))).length : 0;
   const waiting = existing ? orders.filter(o => o.deliveryId === existing.id && o.status === 'Assigned for Delivery' && !o.pickedUpAt).length : 0;
-  const blockOff = existing && existing.active !== false && !active && onRoad > 0;
+  const blockOff = existing && existing.active !== false && (!active || (role === 'delivery' && godownId !== oldG)) && onRoad > 0;
   const save = () => {
     setTried(true);
     if (err || blockOff) return;
-    if (existing && existing.active !== false && !active && waiting) sendBackUnpicked(existing.id);
-    saveStaff({ id: existing?.id, role, name: name.trim(), phone: '+91 ' + phone.replace(/(\d{5})(\d{5})/, '$1 $2'), vehicle: role === 'delivery' ? vehicle.trim().toUpperCase() : undefined, active });
+    if (existing && existing.active !== false && (!active || godownId !== oldG) && waiting) sendBackUnpicked(existing.id);
+    if (current) saveStaff({ ...current, godownId: undefined }); // the old in-charge is freed from this godown
+    saveStaff({ id: existing?.id, role, name: name.trim(), phone: '+91 ' + phone.replace(/(\d{5})(\d{5})/, '$1 $2'), vehicle: role === 'delivery' ? vehicle.trim().toUpperCase() : undefined, active, godownId: godownId || undefined });
     navigation.goBack();
   };
   return (
     <Screen footer={<Footer>{tried && err ? <Small style={{ textAlign: 'center', color: C.red, marginBottom: 8 }}>{err}</Small> : null}<Btn title={existing ? 'Save changes' : 'Add to staff'} icon="checkmark" full disabled={!!blockOff} onPress={save} /></Footer>}>
       <Card style={{ backgroundColor: C.bg2, borderColor: C.bg2, marginBottom: 20 }}>
-        <KV k="Role" v={role === 'delivery' ? 'Delivery' : 'Godown'} bold />
+        <KV k="Role" v={role === 'delivery' ? 'Delivery agent' : 'Godown in-charge'} bold />
         <Small style={{ marginTop: 6 }}>They log in from "Admin, Godown or Delivery" with this mobile number and an OTP.</Small>
       </Card>
       <Field label="Full name" icon="person-outline" value={name} onChangeText={setName} placeholder={role === 'delivery' ? 'Ravi' : 'Manjunath'} />
       <Field label="Mobile number" prefix="+91" keyboardType="phone-pad" maxLength={10} value={phone} onChangeText={t => setPhone(t.replace(/\D/g, ''))} placeholder="98450 22222" />
+      <Text style={{ fontFamily: F.label, fontSize: 12, color: C.mute, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 8 }}>Select godown (required)</Text>
+      <Row gap={8} style={{ flexWrap: 'wrap', marginBottom: 6 }}>
+        {godowns.map(g => <Chip key={g.id} label={`${g.code} · ${g.name.replace(' Godown', '')}`} on={godownId === g.id} onPress={() => setGodownId(g.id)} />)}
+      </Row>
+      {tried && !godownId ? <Small style={{ color: C.red, marginBottom: 8 }}>Pick the godown this person works at.</Small> : null}
+      {current ? (
+        <Row gap={8} style={{ marginTop: 6, marginBottom: 8, padding: 12, borderRadius: R.md, backgroundColor: C.goldSoft, alignItems: 'flex-start' }}>
+          <Ionicons name="swap-horizontal" size={17} color={C.maroon} />
+          <Text style={{ flex: 1, fontFamily: F.body, fontSize: 13, color: C.maroon }}>{current.name} is the in-charge of {gName(godownId)} now. Saving makes {name.trim() || 'this person'} the in-charge, and {current.name} will have no godown.</Text>
+        </Row>
+      ) : null}
+      {leaving && leftBehind < 2 ? (
+        <Row gap={8} style={{ marginTop: 6, marginBottom: 8, padding: 12, borderRadius: R.md, backgroundColor: C.goldSoft, alignItems: 'flex-start' }}>
+          <Ionicons name="warning" size={17} color={C.maroon} />
+          <Text style={{ flex: 1, fontFamily: F.body, fontSize: 13, color: C.maroon }}>{gName(oldG)} will have only {leftBehind} delivery agent{leftBehind === 1 ? '' : 's'}. Every godown needs at least 2, so add another one there soon.</Text>
+        </Row>
+      ) : null}
+      <View style={{ height: 10 }} />
       {role === 'delivery' ? <Field label="Vehicle number" icon="car-outline" autoCapitalize="characters" value={vehicle} onChangeText={setVehicle} placeholder="KA-09-AB-1234" /> : null}
       <Pressable onPress={() => setActive(!active)} style={{ marginTop: 6 }}>
         <Card>

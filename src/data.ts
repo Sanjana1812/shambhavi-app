@@ -137,6 +137,8 @@ export type Order = {
   pickedUpAt?: string;
   proof?: DeliveryProof;
   charged?: boolean; // credit amount added to the customer's outstanding
+  godownId?: string; // the godown that packs and delivers this order
+  stockShort?: string; // set when the godown could not pack it for lack of bags
 };
 export type DeliveryProof = { photo?: string; signature?: string[]; received?: number; mode?: 'Cash' | 'UPI'; ref?: string; at: string };
 
@@ -159,22 +161,53 @@ export type Customer = {
   reviewedAt?: string;
   notes?: string;
   deleteRequestedAt?: string;
+  godownId?: string;        // the godown that serves this shop (set by admin at approval)
 };
 export type Approval = 'Pending' | 'Approved' | 'Rejected';
 
 // Agents are field staff who add customers. Admin creates and manages them.
 export type Agent = { id: string; name: string; phone: string; area: string; active: boolean; joined: string };
-export const AGENTS: Agent[] = [];
+export const AGENTS: Agent[] = [
+  { id: 'AG1', name: 'Suresh Naik', phone: '+91 98861 10001', area: 'Gandhi Nagar', active: true, joined: '2026-11-17T09:00:00+05:30' },
+];
 export const AREAS = ['Gandhi Nagar', 'Saraswathipuram', 'Hunsur Road', 'Vidyaranyapuram', 'Kuvempunagar', 'Vijayanagar', 'Jayalakshmipuram'];
 export const digits10 = (p: string) => p.replace(/\D/g, '').slice(-10);
 
-export const CUSTOMERS: Customer[] = [];
+// One ready-made test shop, already approved, served by GD001.
+export const CUSTOMERS: Customer[] = [
+  { id: 'c1', code: 'CUST-000101', name: 'Sri Lakshmi Kirana Stores', owner: 'Ramesh Kumar', phone: '+91 98480 12345', address: '12-4-56, Gandhi Nagar, Mysuru 570001', creditLimit: 50000, outstanding: 0, status: 'Active', joined: '2026-11-17T09:30:00+05:30', area: 'Gandhi Nagar', agentId: 'AG1', approval: 'Approved', reviewedAt: '2026-11-17T09:40:00+05:30', godownId: 'g1' },
+];
 
-export type Staff = { id: string; name: string; phone: string; role: 'godown' | 'delivery' | 'admin'; vehicle?: string; active?: boolean };
-// Only the admin exists at the start. Admin adds godown and delivery staff from the app.
+// Godowns. Each has its own stock, one in-charge and at least two delivery staff.
+export type Godown = { id: string; code: string; name: string; address: string; active: boolean; joined: string };
+export const GODOWNS: Godown[] = [
+  { id: 'g1', code: 'GD001', name: 'Mysuru Main Godown', address: 'Industrial Area, Hebbal, Mysuru', active: true, joined: '2026-11-17T08:00:00+05:30' },
+  { id: 'g2', code: 'GD002', name: 'Hunsur Road Godown', address: 'Hunsur Road, Mysuru', active: true, joined: '2026-11-17T08:00:00+05:30' },
+];
+
+// Stock is never stored as a number: it is the sum of these movements, per godown, rice and bag size.
+export type StockKind = 'Opening' | 'Received' | 'Packed' | 'Returned' | 'Adjusted';
+export type StockMove = { id: string; godownId: string; productId: string; kg: PackSize; qty: number; kind: StockKind; ref?: string; note?: string; by: string; at: string };
+export const LOW_STOCK_DEFAULT = 20; // bags
+const OPEN_AT = '2026-11-17T08:00:00+05:30';
+const opening = (godownId: string, bags: Record<string, [number, number, number]>): StockMove[] =>
+  Object.entries(bags).flatMap(([productId, q]) => ([5, 10, 26] as PackSize[]).map((kg, i) => ({ id: `op-${godownId}-${productId}-${kg}`, godownId, productId, kg, qty: q[i], kind: 'Opening' as StockKind, note: 'Opening stock', by: 'Admin', at: OPEN_AT })));
+export const SEED_STOCK: StockMove[] = [
+  ...opening('g1', { 'rnr-raw': [60, 50, 120], 'rnr-steam': [40, 40, 90], 'sona-raw': [60, 45, 110], 'sona-steam': [35, 30, 80], basmati: [30, 25, 40] }),
+  ...opening('g2', { 'rnr-raw': [30, 25, 60], 'rnr-steam': [20, 15, 45], 'sona-raw': [25, 20, 50], 'sona-steam': [15, 12, 30], basmati: [12, 10, 18] }),
+];
+
+export type Staff = { id: string; name: string; phone: string; role: 'godown' | 'delivery' | 'admin'; vehicle?: string; active?: boolean; godownId?: string };
+// Ready-made test people: one in-charge and two delivery staff for each godown.
 export const ADMIN_PHONE = '+91 98450 00000';
 export const STAFF: Staff[] = [
   { id: 'ad', name: 'Admin', phone: ADMIN_PHONE, role: 'admin', active: true },
+  { id: 's1', name: 'Manjunath', phone: '+91 98450 11111', role: 'godown', active: true, godownId: 'g1' },
+  { id: 'a1', name: 'Ravi', phone: '+91 98450 22222', role: 'delivery', vehicle: 'KA-09-AB-1234', active: true, godownId: 'g1' },
+  { id: 'a2', name: 'Kiran', phone: '+91 98450 33333', role: 'delivery', vehicle: 'KA-09-CD-5678', active: true, godownId: 'g1' },
+  { id: 's2', name: 'Prakash', phone: '+91 98450 44444', role: 'godown', active: true, godownId: 'g2' },
+  { id: 'a3', name: 'Mahesh', phone: '+91 98450 55555', role: 'delivery', vehicle: 'KA-09-EF-9012', active: true, godownId: 'g2' },
+  { id: 'a4', name: 'Naveen', phone: '+91 98450 66666', role: 'delivery', vehicle: 'KA-09-GH-3456', active: true, godownId: 'g2' },
 ];
 
 
