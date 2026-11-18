@@ -191,6 +191,7 @@ export function DeliveryDetail({ navigation, route }: any) {
         </View>
       </Row>
       <Small style={{ marginTop: 4 }}>{c.owner} · {c.phone}</Small>
+      {o.invoiceNo ? <Btn small title="Open invoice (bill)" icon="document-text-outline" variant="outline" style={{ marginTop: 12, alignSelf: 'flex-start' }} onPress={() => navigation.navigate('Invoice', { id: o.id })} /> : null}
 
       {/* step track */}
       <Row gap={0} style={{ marginTop: 18 }}>

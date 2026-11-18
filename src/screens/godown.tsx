@@ -180,6 +180,7 @@ export function GodownOrder({ navigation, route }: any) {
         </View>
         <Badge label={o.status} />
       </Row>
+      {o.invoiceNo ? <Btn small title="Open invoice (bill)" icon="document-text-outline" variant="outline" style={{ marginTop: 12, alignSelf: 'flex-start' }} onPress={() => navigation.navigate('Invoice', { id: o.id })} /> : null}
 
       {shortMsg || (o.stockShort && t !== 'Packed' && t !== 'Sent') ? (
         <Row gap={10} style={{ marginTop: 16, padding: 14, borderRadius: R.md, backgroundColor: '#F6D6D2', alignItems: 'flex-start' }}>

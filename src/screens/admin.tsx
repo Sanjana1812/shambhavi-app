@@ -773,6 +773,8 @@ export function AdminOrder({ navigation, route }: any) {
         <Badge label={o.status} />
       </Row>
 
+      {o.invoiceNo ? <Btn small title="Open invoice (bill)" icon="document-text-outline" variant="outline" style={{ marginTop: 12, alignSelf: 'flex-start' }} onPress={() => navigation.navigate('Invoice', { id: o.id })} /> : null}
+
       {st === 'Approval' ? (
         <Card style={{ marginTop: 16, backgroundColor: C.goldSoft, borderColor: C.gold }}>
           <Text style={{ fontFamily: F.label, fontSize: 10.5, letterSpacing: 1.6, color: C.maroon }}>CREDIT CHECK</Text>

@@ -168,6 +168,7 @@ function Root() {
       <Stack.Navigator screenOptions={stackHeader}>
         <Stack.Screen name="DeliveryTabs" component={DeliveryTabs} options={{ headerShown: false }} />
         <Stack.Screen name="Delivery" component={DeliveryDetail} options={{ title: 'Delivery' }} />
+        <Stack.Screen name="Invoice" component={Invoice} />
         <Stack.Screen name="Deliver" component={DeliveryConfirm} options={{ title: 'Mark delivered' }} />
         <Stack.Screen name="Notifications" component={NotificationsScreen} />
         <Stack.Screen name="Delivered" component={DeliveryDone} options={{ headerShown: false, gestureEnabled: false }} />
@@ -189,6 +190,7 @@ function Root() {
         <Stack.Screen name="AdminTabs" component={AdminTabs} options={{ headerShown: false }} />
         <Stack.Screen name="AdminCustomer" component={AdminCustomer} options={{ title: 'Customer' }} />
         <Stack.Screen name="AdminOrder" component={AdminOrder} options={{ title: 'Order' }} />
+        <Stack.Screen name="Invoice" component={Invoice} />
         <Stack.Screen name="Notifications" component={NotificationsScreen} />
         <Stack.Screen name="AgentForm" component={AgentForm} options={{ title: 'Agent' }} />
         <Stack.Screen name="AdminPayments" component={AdminPayments} options={{ title: 'Payments and dues' }} />
@@ -207,6 +209,7 @@ function Root() {
       <Stack.Navigator screenOptions={stackHeader}>
         <Stack.Screen name="GodownTabs" component={GodownTabs} options={{ headerShown: false }} />
         <Stack.Screen name="GodownOrder" component={GodownOrder} options={{ title: 'Order' }} />
+        <Stack.Screen name="Invoice" component={Invoice} />
         <Stack.Screen name="Notifications" component={NotificationsScreen} />
       </Stack.Navigator>
     );
