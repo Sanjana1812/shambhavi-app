@@ -7,6 +7,7 @@ import { C, F, R } from '../theme';
 import { Btn, Eyebrow, Field, H1, H2, Logo, Ornament, P, Row, Small } from '../ui';
 import { PRODUCTS, ART, digits10 } from '../data';
 import { Role, useStore, findAgent, findCustomerByPhone, maskPhone, findStaffByPhone } from '../store';
+import { requestOtp, verifyOtp, ApiError, OtpSent } from '../api';
 
 export function Welcome({ navigation }: any) {
   const ins = useSafeAreaInsets();
@@ -61,8 +62,9 @@ function StaffLogin({ navigation }: any) {
   const [phone, setPhone] = useState('');
   const [role, setRole] = useState<Role>('godown');
   const [err, setErr] = useState('');
+  const [sending, setSending] = useState(false);
   const ins = useSafeAreaInsets();
-  const ok = phone.length === 10;
+  const ok = phone.length === 10 && !sending;
   const label = STAFF_ROLES.find(r => r.role === role)?.label ?? '';
   // Only numbers the admin registered can log in as staff.
   const send = () => {
@@ -70,7 +72,11 @@ function StaffLogin({ navigation }: any) {
     const st = findStaffByPhone(role, phone);
     if (!st) return setErr(`This number isn't registered as ${label}. Ask the admin to add you in Staff.`);
     if (st.active === false) return setErr('Your staff account is deactivated. Please contact the admin.');
-    navigation.navigate('Otp', { phone, role, id: st.id, name: st.name });
+    setSending(true); setErr('');
+    requestOtp(role, phone)
+      .then(sent => navigation.navigate('Otp', { phone, role, id: st.id, name: st.name, identifier: phone, sent }))
+      .catch((e: ApiError) => setErr(e.message))
+      .finally(() => setSending(false));
   };
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: C.bg }}>
@@ -97,9 +103,9 @@ function StaffLogin({ navigation }: any) {
             <Text style={{ flex: 1, fontFamily: F.body, fontSize: 13, lineHeight: 19, color: C.maroon }}>{err}</Text>
           </Row>
         ) : null}
-        <Btn title="Send OTP" disabled={!ok} onPress={send} style={{ marginTop: 8 }} />
+        <Btn title={sending ? 'Sending…' : 'Send OTP'} disabled={!ok} onPress={send} style={{ marginTop: 8 }} />
         <View style={{ marginTop: 26, padding: 14, borderRadius: R.md, backgroundColor: C.bg2 }}>
-          <Small><Text style={{ fontFamily: F.bodySemi, color: C.maroon }}>Preview tip: </Text>Admin number is 98450 00000. Godown and Delivery staff use the number the admin added. The OTP is 123456.</Small>
+          <Small><Text style={{ fontFamily: F.bodySemi, color: C.maroon }}>Preview tip: </Text>Admin number is 98450 00000. Godown and Delivery staff use the number the admin added. A new code comes every time you log in, and works for 5 minutes.</Small>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -232,11 +238,12 @@ function SignIn({ side, onBack, navigation }: { side: Side; onBack: () => void; 
   const dark = side === 'customer';
   const [val, setVal] = useState('');
   const [msg, setMsg] = useState<LoginMsg>(null);
+  const [sending, setSending] = useState(false);
   const [focus, setFocus] = useState(false);
   const ref = useRef<any>(null);
   // preventScroll: focusing must not scroll the door sideways on web.
   useEffect(() => { const t = setTimeout(() => { const el = ref.current; if (Platform.OS === 'web' && el?.focus) el.focus({ preventScroll: true }); else el?.focus?.(); }, 60); return () => clearTimeout(t); }, []);
-  const ok = dark ? val.length === 10 : val.trim().length >= 3;
+  const ok = (dark ? val.length === 10 : val.trim().length >= 3) && !sending;
   const ink = dark ? C.onDark : C.maroon, sub = dark ? C.onDarkMute : C.mute, accent = dark ? C.goldSoft : C.gold;
 
   const send = () => {
@@ -246,14 +253,21 @@ function SignIn({ side, onBack, navigation }: { side: Side; onBack: () => void; 
       const a = findAgent(val);
       if (!a) return setMsg({ icon: 'alert-circle', title: 'Agent ID not found', body: 'Check the ID on your joining letter, or ask the admin.' });
       if (!a.active) return setMsg({ icon: 'lock-closed', title: 'This Agent ID is deactivated', body: 'Please contact the admin to activate your account.' });
-      return navigation.navigate('Otp', { phone: a.phone, role: 'agent', id: a.id, name: a.name });
+      return go('agent', a.id, { phone: a.phone, role: 'agent', id: a.id, name: a.name, identifier: a.id });
     }
     const c = findCustomerByPhone(val);
     if (!c) return setMsg({ icon: 'person-add-outline', title: 'This number is not registered', body: 'Ask a Shambhavi agent to create your account. You can log in once the admin approves it.' });
     if (c.approval === 'Pending') return setMsg({ icon: 'time-outline', title: 'Waiting for approval', body: `Your account (${c.code}) is with the admin. Your agent will let you know once it's approved.` });
     if (c.approval === 'Rejected') return setMsg({ icon: 'close-circle-outline', title: "Your account wasn't approved", body: `${c.rejectReason ? c.rejectReason + '. ' : ''}Please contact your agent.` });
     if (c.status !== 'Active') return setMsg({ icon: 'lock-closed', title: 'Your account is on hold', body: 'Please call the mill to sort this out.' });
-    navigation.navigate('Otp', { phone: val, role: 'customer', id: c.id, name: c.owner.split(' ')[0] });
+    go('customer', val, { phone: val, role: 'customer', id: c.id, name: c.owner.split(' ')[0], identifier: val });
+  };
+  const go = (role: Role, identifier: string, params: any) => {
+    setSending(true);
+    requestOtp(role, identifier)
+      .then(sent => navigation.navigate('Otp', { ...params, sent }))
+      .catch((e: ApiError) => setMsg({ icon: 'alert-circle', title: e.status === 429 ? 'Please wait' : e.status === 0 ? 'No internet' : 'Could not send the code', body: e.message }))
+      .finally(() => setSending(false));
   };
 
   return (
@@ -297,9 +311,9 @@ function SignIn({ side, onBack, navigation }: { side: Side; onBack: () => void; 
         ) : null}
 
         <View style={{ flex: 1, minHeight: 30 }} />
-        <Btn title={dark ? 'Send OTP' : 'Continue'} icon="arrow-forward" variant={dark ? 'gold' : 'primary'} disabled={!ok} onPress={send} />
+        <Btn title={sending ? 'Sending…' : dark ? 'Send OTP' : 'Continue'} icon="arrow-forward" variant={dark ? 'gold' : 'primary'} disabled={!ok} onPress={send} />
         <Text style={{ fontFamily: F.body, fontSize: 12, lineHeight: 18, color: sub, textAlign: 'center', marginTop: 16 }}>
-          Preview: {dark ? 'use the number your agent registered' : 'use the Agent ID the admin gave you'} · OTP 123456
+          Preview: {dark ? 'use the number your agent registered' : 'use the Agent ID the admin gave you'}
         </Text>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -309,8 +323,17 @@ function SignIn({ side, onBack, navigation }: { side: Side; onBack: () => void; 
 const WELCOME_NAME: Record<Role, string> = { customer: 'Ramesh', agent: 'Agent', godown: 'Manjunath', delivery: 'Ravi', admin: 'Admin' };
 
 export function Otp({ navigation, route }: any) {
-  const { phone, role, id, name } = route.params as { phone: string; role: Role; id?: string; name?: string };
+  const { phone, role, id, name, identifier, sent: firstSent } = route.params as { phone: string; role: Role; id?: string; name?: string; identifier: string; sent: OtpSent };
   const [code, setCode] = useState('');
+  const [sent, setSent] = useState<OtpSent>(firstSent);
+  const [sentAt, setSentAt] = useState(Date.now());
+  const [tick, setTick] = useState(Date.now());
+  const [resending, setResending] = useState(false);
+  useEffect(() => { const t = setInterval(() => setTick(Date.now()), 1000); return () => clearInterval(t); }, []);
+  const gone = Math.floor((tick - sentAt) / 1000);
+  const resendIn = Math.max(0, (sent?.resend_in ?? 30) - gone);
+  const expiresIn = Math.max(0, (sent?.expires_in ?? 300) - gone);
+  const mmss = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
   const [err, setErr] = useState('');
   const [phase, setPhase] = useState<'enter' | 'verifying' | 'success'>('enter');
   const ref = useRef<any>(null);
@@ -351,14 +374,22 @@ export function Otp({ navigation, route }: any) {
     ref.current?.blur?.();
     // Boxes light up one by one while we verify
     Animated.stagger(70, fill.map(v => Animated.timing(v, { toValue: 1, duration: 180, useNativeDriver: false }))).start();
-    setTimeout(() => {
-      if (c === '123456') success();
-      else {
+    verifyOtp(role, identifier, c)
+      .then(() => success())
+      .catch((e: ApiError) => {
         fill.forEach(v => v.setValue(0));
-        setPhase('enter'); setErr('That code is not right. Try again.'); setCode(''); doShake();
+        setPhase('enter'); setErr(e.message); setCode(''); doShake();
         setTimeout(() => ref.current?.focus?.(), 50);
-      }
-    }, 900);
+      });
+  };
+
+  const resend = () => {
+    if (resendIn > 0 || resending || phase !== 'enter') return;
+    setResending(true); setErr('');
+    requestOtp(role, identifier)
+      .then(r => { setSent(r); setSentAt(Date.now()); setTick(Date.now()); setCode(''); ref.current?.focus?.(); })
+      .catch((e: ApiError) => setErr(e.message))
+      .finally(() => setResending(false));
   };
 
   const busy = phase !== 'enter';
@@ -370,7 +401,17 @@ export function Otp({ navigation, route }: any) {
         </Pressable>
         <Eyebrow>Verify</Eyebrow>
         <H1>Enter the code</H1>
-        <P style={{ color: C.mute, marginTop: 8, marginBottom: 28 }}>Sent by SMS to {role === 'agent' ? maskPhone(phone) : `+91 ${digits10(phone).slice(0, 5)} ${digits10(phone).slice(5)}`}</P>
+        <P style={{ color: C.mute, marginTop: 8, marginBottom: sent?.test_code ? 16 : 28 }}>{sent?.test_code ? 'Code for' : 'Sent by SMS to'} {sent?.sent_to || (role === 'agent' ? maskPhone(phone) : `+91 ${digits10(phone).slice(0, 5)} ${digits10(phone).slice(5)}`)}</P>
+        {sent?.test_code ? (
+          <View style={{ marginBottom: 22, padding: 14, borderRadius: R.md, backgroundColor: C.bg2, borderWidth: 1, borderColor: C.line, borderStyle: 'dashed' }}>
+            <Text style={{ fontFamily: F.label, fontSize: 10.5, letterSpacing: 1.6, color: C.gold }}>TEST MODE · SMS NOT CONNECTED YET</Text>
+            <Row style={{ marginTop: 6, alignItems: 'baseline', gap: 8 }}>
+              <Text style={{ fontFamily: F.body, fontSize: 13, color: C.mute }}>Your code is</Text>
+              <Text selectable style={{ fontFamily: F.head, fontSize: 26, letterSpacing: 4, color: C.maroon }}>{sent.test_code}</Text>
+            </Row>
+            <Small>A new code every time. It works once, for 5 minutes.</Small>
+          </View>
+        ) : null}
         <Pressable onPress={() => !busy && ref.current?.focus()}>
           <Animated.View style={{ flexDirection: 'row', gap: 10, transform: [{ translateX: shake }] }}>
             {Array.from({ length: 6 }).map((_, i) => (
@@ -393,9 +434,14 @@ export function Otp({ navigation, route }: any) {
         />
         {err ? <Text style={{ fontFamily: F.body, color: C.red, marginTop: 12 }}>{err}</Text> : null}
         <Btn title={busy ? 'Verifying…' : 'Verify and continue'} icon={busy ? 'shield-checkmark-outline' : undefined} disabled={code.length < 6 && !busy} onPress={() => verify()} style={{ marginTop: 28 }} />
-        <Row style={{ justifyContent: 'center', marginTop: 18 }}>
+        <Small style={{ textAlign: 'center', marginTop: 16, color: expiresIn ? C.mute : C.red }}>{expiresIn ? `Code expires in ${mmss(expiresIn)}` : 'This code has expired. Ask for a new one.'}</Small>
+        <Row style={{ justifyContent: 'center', marginTop: 8 }}>
           <Small>Didn't get it? </Small>
-          <Pressable><Text style={{ fontFamily: F.bodyMed, fontSize: 12.5, color: C.gold }}>Resend in 0:30</Text></Pressable>
+          <Pressable onPress={resend} disabled={resendIn > 0 || resending || busy} hitSlop={8}>
+            <Text style={{ fontFamily: F.bodySemi, fontSize: 12.5, color: resendIn > 0 || resending ? C.mute : C.gold }}>
+              {resending ? 'Sending…' : resendIn > 0 ? `Resend in ${mmss(resendIn)}` : 'Resend code'}
+            </Text>
+          </Pressable>
         </Row>
       </View>
 

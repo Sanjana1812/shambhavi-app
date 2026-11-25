@@ -44,3 +44,5 @@ yarn-error.*
 dist/
 pub/
 !/site/assets/node_modules/
+__pycache__/
+*.pyc

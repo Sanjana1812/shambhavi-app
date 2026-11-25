@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import { NavigationContainer, DefaultTheme, createNavigationContainerRef } from '@react-navigation/native';
 import { CartToast } from './src/toast';
+import { restoreLogin } from './src/api';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -223,6 +224,7 @@ function Root() {
 }
 
 export default function App() {
+  React.useEffect(() => { restoreLogin(); }, []);
   const [loaded, fontError] = useFonts({
     PlayfairDisplay_500Medium, PlayfairDisplay_500Medium_Italic, PlayfairDisplay_700Bold,
     Poppins_400Regular, Poppins_500Medium, Poppins_600SemiBold, Jost_500Medium, Jost_600SemiBold,
