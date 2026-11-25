@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "977789742342",
+    "project_id": "shambhavi-455bd",
+    "storage_bucket": "shambhavi-455bd.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:977789742342:android:e0fef67b587f67004ac287",
+        "android_client_info": {
+          "package_name": "in.shambhavitrading.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAp_zDfrmeEOVpo_jowgXNhU_1PjL-jtFo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

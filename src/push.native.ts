@@ -1,3 +1,4 @@
+// Firebase project: shambhavi-455bd (google-services.json).
 // Phone notifications (Android app): ask permission, give the server this phone's address,
 // show notifications while the app is open, and open the right screen when one is tapped.
 import * as Notifications from 'expo-notifications';
