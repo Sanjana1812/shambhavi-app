@@ -1,0 +1,69 @@
+# Builds the Shambhavi Android app (APK) on GitHub's computers and puts it on the Releases page.
+# Runs on every push to main that changes the app, or by hand from the Actions tab.
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    paths: ['src/**', 'App.tsx', 'index.ts', 'app.json', 'package.json', 'package-lock.json', 'assets/**', '.github/workflows/android-apk.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install packages
+        run: npm ci
+
+      - name: Make the Android project
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Build the APK
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Name the file
+        id: name
+        run: |
+          VERSION=$(node -p "require('./app.json').expo.version")
+          echo "tag=apk-v${VERSION}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "file=Shambhavi-${VERSION}-build${GITHUB_RUN_NUMBER}.apk" >> "$GITHUB_OUTPUT"
+          cp android/app/build/outputs/apk/release/app-release.apk "Shambhavi-${VERSION}-build${GITHUB_RUN_NUMBER}.apk"
+
+      - name: Put it on the Releases page
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.name.outputs.tag }}
+          name: Shambhavi app ${{ steps.name.outputs.tag }}
+          make_latest: true
+          files: ${{ steps.name.outputs.file }}
+          body: |
+            Test build of the Shambhavi app for Android.
+
+            **To install:** open this page on the Android phone, tap the `.apk` file below, then tap Install.
+            If the phone asks, allow "Install unknown apps" for your browser once.
+            A newer build installs over the old one; your login stays.
+
+            Built from commit ${{ github.sha }}.
