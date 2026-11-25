@@ -3,6 +3,7 @@
 import { Platform, AppState } from 'react-native';
 import { create } from 'zustand';
 import { useStore, Role, setReserved } from './store';
+import { getPushToken, currentPushToken } from './push';
 
 export const BASE = Platform.OS === 'web' ? '' : 'https://shambhavi-app.vercel.app';
 const TOKEN_KEY = 'shambhavi.token';
@@ -63,6 +64,13 @@ export async function startSession(user: ServerUser) {
 export function finishLogin(user: ServerUser) {
   useStore.getState().login(user.role, user.phone ?? '', user.id);
   startPolling();
+  registerPush();
+}
+
+/** Tell the server where to send phone notifications for this person (Android app only). */
+async function registerPush() {
+  const t = await getPushToken();
+  if (t && token) call('/api/push/register', { token: t, platform: Platform.OS }).catch(() => {});
 }
 
 /** Opening the app again: stay logged in if the server login is still valid. */
@@ -230,7 +238,13 @@ useStore.subscribe((s, prev) => {
 function endSession() {
   clearInterval(pollTimer); clearTimeout(flushTimer);
   const t = token; setToken(null);
-  if (t) fetch(BASE + '/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${t}` } }).catch(() => {});
+  const device = currentPushToken();
+  if (t) {
+    const headers = { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' };
+    // Stop notifications to this phone first, then end the login.
+    (device ? fetch(BASE + '/api/push/unregister', { method: 'POST', headers, body: JSON.stringify({ token: device }) }).catch(() => {}) : Promise.resolve())
+      .finally(() => fetch(BASE + '/api/auth/logout', { method: 'POST', headers }).catch(() => {}));
+  }
   pending.clear(); known.clear(); lastRev = 0;
   applying = true;
   useStore.setState({ orders: [], payments: [], ledger: [], customers: [], agents: [], staff: [], cash: [], notes: [], creditRequests: [], godowns: [], stock: [], minLevels: {}, me: '', phone: '' } as any);

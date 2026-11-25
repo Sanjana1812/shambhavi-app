@@ -553,6 +553,7 @@ def push_data(body: Push, me=Depends(current_user)):
     with db() as conn:
         conn.execute("select pg_advisory_xact_lock(4242)")  # one save at a time, so the change feed never skips
         ctx: dict = {}
+        new_notes: list = []
         for ch in sorted(body.changes, key=lambda c: KIND_ORDER[c.kind]):
             old = get_rec(conn, ch.kind, ch.id)
             if old is None and ch.deleted:
@@ -565,7 +566,11 @@ def push_data(body: Push, me=Depends(current_user)):
                 "rev=nextval('records_rev'), updated_at=now(), updated_by=excluded.updated_by",
                 (ch.kind, ch.id, Jsonb(data), ch.deleted, me["id"]))
             sync_login_user(conn, ch.kind, data, ch.deleted)
+            if ch.kind == "note" and old is None and not ch.deleted:
+                new_notes.append(data)
         top = conn.execute("select coalesce(max(rev), 0) as r from records").fetchone()["r"]
+    if new_notes:
+        send_push(new_notes)  # after saving, so a slow phone network never blocks the save
     return {"ok": True, "rev": top}
 
 
@@ -770,3 +775,109 @@ def bill_pdf(order_id: str, me=Depends(current_user)):
     pdf = make_bill_pdf(order, c["data"] if c else {})
     name = "Shambhavi-" + re.sub(r"[^A-Za-z0-9-]", "-", order["invoiceNo"]) + ".pdf"
     return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{name}"', "Cache-Control": "private, no-store"})
+
+
+# =====================================================================
+# Phone notifications (Firebase Cloud Messaging, HTTP v1)
+# Each new notification in the app also rings the right people's phones.
+# Needs the env var FCM_SERVICE_ACCOUNT (the Firebase service-account JSON); without it, nothing is sent.
+# =====================================================================
+import json as _json
+import time as _time
+import urllib.request as _urlreq
+import urllib.error as _urlerr
+
+_fcm_cache: dict = {}
+
+
+def _fcm_auth():
+    raw = os.environ.get("FCM_SERVICE_ACCOUNT")
+    if not raw:
+        return None, None
+    if _fcm_cache.get("exp", 0) > _time.time() + 60:
+        return _fcm_cache["token"], _fcm_cache["project"]
+    from google.oauth2 import service_account
+    from google.auth.transport.requests import Request as _GReq
+    info = _json.loads(raw)
+    creds = service_account.Credentials.from_service_account_info(
+        info, scopes=["https://www.googleapis.com/auth/firebase.messaging"])
+    creds.refresh(_GReq())
+    _fcm_cache.update(token=creds.token, project=info["project_id"],
+                      exp=creds.expiry.replace(tzinfo=timezone.utc).timestamp() if creds.expiry else _time.time() + 3000)
+    return creds.token, info["project_id"]
+
+
+def _recipients(conn, note: dict) -> list[str]:
+    to, to_id = note.get("to"), note.get("toId")
+    if to == "admin":
+        rows = conn.execute("select id from users where role='admin' and status='active'").fetchall()
+    elif to == "godown":
+        rows = conn.execute("select id from users where role='godown' and status='active' and godown_id=%s", (to_id,)).fetchall()
+    else:
+        rows = conn.execute("select id from users where id=%s and role=%s and status in ('active','hold')", (to_id, to)).fetchall()
+    return [r["id"] for r in rows]
+
+
+def send_push(notes: list[dict]):
+    """Best effort: a failed notification never blocks saving."""
+    try:
+        access, project = _fcm_auth()
+    except Exception as e:
+        print("push: auth failed", type(e).__name__, flush=True)
+        return
+    if not access or not notes:
+        return
+    with db() as conn:
+        jobs = []
+        for n in notes[:20]:
+            ids = _recipients(conn, n)
+            if not ids:
+                continue
+            toks = conn.execute("select token from push_tokens where active and user_id = any(%s)", (ids,)).fetchall()
+            jobs += [(t["token"], n) for t in toks]
+        dead = []
+        for tok, n in jobs[:60]:
+            msg = {"message": {
+                "token": tok,
+                "notification": {"title": n.get("title", "Shambhavi"), "body": n.get("body", "")},
+                "android": {"priority": "high", "notification": {"channel_id": "orders", "color": "#2A0808", "sound": "default"}},
+                "data": {"noteId": str(n.get("id", "")), "screen": str((n.get("link") or {}).get("screen", "Notifications")),
+                         "params": _json.dumps((n.get("link") or {}).get("params") or {})},
+            }}
+            req = _urlreq.Request(f"https://fcm.googleapis.com/v1/projects/{project}/messages:send",
+                                  data=_json.dumps(msg).encode(), method="POST",
+                                  headers={"Authorization": f"Bearer {access}", "Content-Type": "application/json"})
+            try:
+                _urlreq.urlopen(req, timeout=4).read()
+            except _urlerr.HTTPError as e:
+                body = e.read().decode(errors="ignore")
+                if e.code == 404 or "UNREGISTERED" in body or ("INVALID_ARGUMENT" in body and "token" in body.lower()):
+                    dead.append(tok)
+                else:
+                    print("push: send failed", e.code, body[:200], flush=True)
+            except Exception as e:
+                print("push: send error", type(e).__name__, flush=True)
+        if dead:
+            conn.execute("update push_tokens set active=false, updated_at=now() where token = any(%s)", (dead,))
+
+
+class PushToken(BaseModel):
+    token: str = Field(min_length=10, max_length=4096)
+    platform: str = Field(default="android", max_length=20)
+
+
+@app.post("/api/push/register")
+def push_register(body: PushToken, me=Depends(current_user)):
+    with db() as conn:
+        conn.execute(
+            "insert into push_tokens (token, user_id, platform) values (%s,%s,%s) "
+            "on conflict (token) do update set user_id=excluded.user_id, platform=excluded.platform, active=true, updated_at=now()",
+            (body.token, me["id"], body.platform))
+    return {"ok": True, "enabled": bool(os.environ.get("FCM_SERVICE_ACCOUNT"))}
+
+
+@app.post("/api/push/unregister")
+def push_unregister(body: PushToken, me=Depends(current_user)):
+    with db() as conn:
+        conn.execute("update push_tokens set active=false, updated_at=now() where token=%s and user_id=%s", (body.token, me["id"]))
+    return {"ok": True}
