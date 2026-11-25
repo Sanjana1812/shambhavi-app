@@ -3,7 +3,7 @@ import { View, Platform, ActivityIndicator } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import { NavigationContainer, DefaultTheme, createNavigationContainerRef } from '@react-navigation/native';
-import { CartToast } from './src/toast';
+import { CartToast, SyncBanner } from './src/toast';
 import { restoreLogin } from './src/api';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -243,6 +243,7 @@ export default function App() {
             <StatusBar style="dark" />
             <Root />
           </NavigationContainer>
+          <SyncBanner />
           {role === 'customer' ? <CartToast onViewCart={() => navRef.isReady() && navRef.navigate('Cart')} /> : null}
         </View>
       </View>

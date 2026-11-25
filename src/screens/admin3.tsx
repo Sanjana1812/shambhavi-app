@@ -6,6 +6,7 @@ import { C, F, R, rupee } from '../theme';
 import { Badge, Btn, Card, Chip, Empty, Eyebrow, Field, Footer, H2, H3, KV, MaroonCard, Row, Screen, Small, fmtDate } from '../ui';
 import { Order, PACKS, PRODUCTS, orderKg, orderTotal, productById } from '../data';
 import { godownTeam, stockOf, useStore } from '../store';
+import { reserve } from '../api';
 import { Sheet } from './delivery';
 import { SimpleTabs } from './admin';
 import { MovesList, StockGrid, lowList, short } from './stock';
@@ -82,9 +83,10 @@ export function GodownForm({ navigation, route }: any) {
   const blockOn = active && !team.ready;
   const blockOff = existing?.active && !active && openOrders > 0;
   useEffect(() => { navigation.setOptions({ title: existing ? existing.code : 'New godown' }); }, []);
-  const save = () => {
+  const save = async () => {
     setTried(true);
     if (err || blockOn || blockOff) return;
+    if (!existing && !(await reserve('godown'))) return;
     const g = saveGodown({ id: existing?.id, name: name.trim(), address: address.trim(), active: existing ? active : false });
     if (!existing) navigation.replace('GodownForm', { id: g.id }); else navigation.goBack();
   };

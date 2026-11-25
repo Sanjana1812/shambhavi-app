@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, F, R } from './theme';
 import { productById } from './data';
 import { useStore } from './store';
+import { useSync } from './api';
 
 export function CartToast({ onViewCart }: { onViewCart: () => void }) {
   const toast = useStore(s => s.toast);
@@ -53,5 +54,22 @@ export function CartToast({ onViewCart }: { onViewCart: () => void }) {
         </Pressable>
       </View>
     </Animated.View>
+  );
+}
+
+/** Shows when changes can't be saved (no internet) or the server refused one. */
+export function SyncBanner() {
+  const { status, message } = useSync();
+  const ins = useSafeAreaInsets();
+  if (status !== 'offline' && status !== 'error') return null;
+  const off = status === 'offline';
+  return (
+    <Pressable onPress={() => !off && useSync.setState({ status: 'ok', message: '' })}
+      style={{ position: 'absolute', left: 12, right: 12, top: ins.top + 8, zIndex: 50, flexDirection: 'row', alignItems: 'center', gap: 10,
+        paddingVertical: 12, paddingHorizontal: 14, borderRadius: 14, backgroundColor: off ? '#5B4A2E' : '#8A1C1C' }}>
+      <Ionicons name={off ? 'cloud-offline-outline' : 'alert-circle'} size={20} color="#fff" />
+      <Text style={{ flex: 1, color: '#fff', fontFamily: F.bodyMed, fontSize: 13, lineHeight: 18 }}>{message || (off ? 'No internet. Saving when you are back online.' : 'Not saved.')}</Text>
+      {!off ? <Ionicons name="close" size={18} color="#fff" /> : null}
+    </Pressable>
   );
 }

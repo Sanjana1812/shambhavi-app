@@ -6,6 +6,7 @@ import { C, F, R, rupee } from '../theme';
 import { Badge, Btn, NextStep, Card, Chip, Divider, Empty, Eyebrow, Footer, H2, H3, KV, MaroonCard, Row, Screen, Small, bags, fmtDate } from '../ui';
 import { Order, PAY_LABEL, PRODUCTS, orderKg, orderTotal, productById } from '../data';
 import { Stage, stageOf, useStore, findStaff, deliveryStaff, stockOf } from '../store';
+import { reserve } from '../api';
 import { StockGrid, StockInSheet, AdjustSheet, MovesList, lowList, short } from './stock';
 import { Sheet } from './delivery';
 
@@ -155,6 +156,7 @@ export function GodownOrder({ navigation, route }: any) {
   const [ticked, setTicked] = useState<Record<number, boolean>>({});
   const [assign, setAssign] = useState(false);
   const [shortMsg, setShortMsg] = useState('');
+  const [packing, setPacking] = useState(false);
   if (!o || !c) return <Screen><Empty icon="cube-outline" title="Order not found" /></Screen>;
   const t = gTab(o);
   const allTicked = o.lines.every((_, i) => ticked[i]);
@@ -162,7 +164,10 @@ export function GodownOrder({ navigation, route }: any) {
   const footer = t === 'New' ? <Btn title="Start processing" icon="play" full onPress={() => startProcessing(o.id)} />
     : t === 'Processing' ? <>
         {!allTicked ? <Small style={{ textAlign: 'center', marginBottom: 8 }}>Tick every line once the bags are ready</Small> : null}
-        <Btn title="Mark packed · create invoice" icon="cube" full disabled={!allTicked} onPress={() => {
+        <Btn title={packing ? 'Saving…' : 'Mark packed · create invoice'} icon="cube" full disabled={!allTicked || packing} onPress={async () => {
+          const st = useStore.getState();
+          const enough = o.lines.every(l => stockOf(st.stock, o.godownId!, l.productId, l.kg) >= l.qty);
+          if (enough) { setPacking(true); const got = await reserve('invoice'); setPacking(false); if (!got) return; }
           const r = markPacked(o.id);
           setShortMsg(r.ok ? '' : r.short.map(x => `${short(productById(x.productId).name)} ${x.kg} kg: need ${x.need}, only ${x.have} in stock`).join('\n'));
         }} />

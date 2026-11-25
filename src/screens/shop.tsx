@@ -12,6 +12,7 @@ import {
   ART, BANNERS, PACKS, PAY_LABEL, PRODUCTS, PackSize, PaymentMethod, Product, gstRate, orderTotal, priceOf, productById,
 } from '../data';
 import { cartCount, cartTotal, useStore } from '../store';
+import { reserve, saved, useSync } from '../api';
 
 /* ---------- Header used on customer tabs ---------- */
 export function ShopHeader({ navigation }: any) {
@@ -392,10 +393,15 @@ export function Checkout({ navigation }: any) {
   const overLimit = m === 'credit' && total > avail;
   const methods = METHODS.filter(x => x.m !== 'credit' || cust.creditLimit > 0); // no credit option without a limit
   const onHold = cust.status !== 'Active' || cust.approval !== 'Approved';
-  const place = () => {
-    if (onHold) return;
+  const [placing, setPlacing] = useState(false);
+  const place = async () => {
+    if (onHold || placing) return;
+    setPlacing(true);
+    if (!(await reserve('order'))) return setPlacing(false);
     const o = placeOrder(m);
-    setPaying(false);
+    const ok = await saved();
+    setPlacing(false); setPaying(false);
+    if (!ok || useSync.getState().status === 'error') return; // the banner says why
     navigation.reset({ index: 1, routes: [{ name: 'Tabs' }, { name: 'OrderPlaced', params: { id: o.id } }] });
   };
   return (

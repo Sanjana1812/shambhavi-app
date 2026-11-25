@@ -85,23 +85,30 @@ export type NewCustomer = Pick<Customer, 'name' | 'owner' | 'phone' | 'address' 
 let seq = 1001;
 let inv = 1;
 const now = () => new Date().toISOString();
+// Unique ids that never clash between phones.
+export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const payNo = () => 'PAY-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
+// Order, bill, shop and godown numbers are handed out by the server just before use.
+const reserved: Record<string, number | undefined> = {};
+export const setReserved = (name: 'order' | 'invoice' | 'customer' | 'godown', value: number) => { reserved[name] = value; };
+const take = (name: string) => { const v = reserved[name]; reserved[name] = undefined; return v; };
 
 export const useStore = create<State>((set, get) => ({
   role: null,
   phone: '',
   me: '',
   cart: [],
-  orders: SEED_ORDERS,
-  payments: SEED_PAYMENTS,
-  ledger: SEED_LEDGER,
-  customers: CUSTOMERS,
-  agents: AGENTS,
-  staff: STAFF.map(s => ({ ...s, active: true })),
-  cash: SEED_CASH,
+  orders: [],
+  payments: [],
+  ledger: [],
+  customers: [],
+  agents: [],
+  staff: [],
+  cash: [],
   notes: [],
   creditRequests: [],
-  godowns: GODOWNS,
-  stock: SEED_STOCK,
+  godowns: [],
+  stock: [],
   minLevels: {},
   toast: null,
   hideToast: () => set({ toast: null }),
@@ -136,8 +143,9 @@ export const useStore = create<State>((set, get) => ({
     const total = orderTotal({ lines });
     const overLimit = method === 'credit' && cust.outstanding + total > cust.creditLimit;
     const at = now();
+    const n = take('order') ?? seq++;
     const order: Order = {
-      id: 'o' + seq, orderNo: 'SO-' + seq++, customerId: cust.id, placedAt: at, lines, method,
+      id: 'o' + n, orderNo: 'SO-' + n, customerId: cust.id, placedAt: at, lines, method,
       status: overLimit ? 'Pending Approval' : 'Order Placed',
       payStatus: method === 'advance' ? 'Paid' : method === 'credit' ? 'On Credit' : 'Unpaid',
       address: cust.address,
@@ -171,7 +179,7 @@ export const useStore = create<State>((set, get) => ({
       orders: s.orders.map(o => {
         if (o.id !== orderId) return o;
         const extra: Partial<Order> = {};
-        if (status === 'Packed' && !o.invoiceNo) extra.invoiceNo = `INV/2026-27/${String(inv++).padStart(5, '0')}`;
+        if (status === 'Packed' && !o.invoiceNo) extra.invoiceNo = `INV/2026-27/${String(take('invoice') ?? inv++).padStart(5, '0')}`;
         return { ...o, ...extra, ...patch, status, timeline: [...o.timeline, { status, at: now(), note }] };
       }),
     })),
@@ -217,7 +225,7 @@ export const useStore = create<State>((set, get) => ({
     // Advance and credit orders are finished once delivered; COD closes after the admin counts the cash.
     if (!cod) get().advance(orderId, 'Completed', {}, o.method === 'advance' ? 'Paid online' : 'Added to credit account');
     if (cod && p.received) {
-      const pay: Payment = { id: 'p' + Date.now(), payNo: 'PAY-' + (3400 + s.payments.length), customerId: o.customerId, orderNo: o.orderNo, amount: p.received, method: 'cod', mode: p.mode ?? 'Cash', status: 'Collected', at: proof.at, ref: p.ref };
+      const pay: Payment = { id: 'p' + uid(), payNo: payNo(), customerId: o.customerId, orderNo: o.orderNo, amount: p.received, method: 'cod', mode: p.mode ?? 'Cash', status: 'Collected', at: proof.at, ref: p.ref };
       set(st => ({ payments: [pay, ...st.payments] }));
     }
     const c = custOf(o);
@@ -228,7 +236,7 @@ export const useStore = create<State>((set, get) => ({
       const balance = c.outstanding + short;
       set(st => ({
         customers: st.customers.map(x => (x.id === c.id ? { ...x, outstanding: balance } : x)),
-        ledger: [{ id: 'l' + Date.now(), customerId: c.id, type: 'COD balance', ref: `${o.orderNo} short paid`, amount: short, balance, at: proof.at }, ...st.ledger],
+        ledger: [{ id: 'l' + uid(), customerId: c.id, type: 'COD balance', ref: `${o.orderNo} short paid`, amount: short, balance, at: proof.at }, ...st.ledger],
       }));
       notify([
         { to: 'admin', icon: 'alert-circle', title: 'COD paid short', body: `${c.name} paid ${rupeeText(p.received ?? 0)} of ${rupeeText(total)} for ${o.orderNo}. ${rupeeText(short)} added to their dues.`, link: { screen: 'AdminCustomer', params: { id: c.id } } },
@@ -262,7 +270,7 @@ export const useStore = create<State>((set, get) => ({
     const s = get();
     const due = cashInHand(s.orders, s.cash, s.me);
     if (!due.length) return null;
-    const sub: CashSubmission = { id: 'cs' + Date.now(), deliveryId: s.me, date: now(), orders: due.map(o => o.orderNo), declared: due.reduce((t, o) => t + (o.proof?.received ?? 0), 0), status: 'Submitted' };
+    const sub: CashSubmission = { id: 'cs' + uid(), deliveryId: s.me, date: now(), orders: due.map(o => o.orderNo), declared: due.reduce((t, o) => t + (o.proof?.received ?? 0), 0), status: 'Submitted' };
     set({ cash: [sub, ...s.cash] });
     notify([{ to: 'admin', icon: 'cash', title: 'Cash to count', body: `${staffName(s.me)} handed over ${rupeeText(sub.declared)} for ${sub.orders.length} order${sub.orders.length > 1 ? 's' : ''}.`, link: { screen: 'AdminCash' } }]);
     return sub;
@@ -270,9 +278,9 @@ export const useStore = create<State>((set, get) => ({
 
   addCustomer: c => {
     const s = get();
-    const n = Math.max(100, ...s.customers.map(x => Number(x.code.replace(/\D/g, '')))) + 1;
+    const n = take('customer') ?? Math.max(100, ...s.customers.map(x => Number(x.code.replace(/\D/g, '')))) + 1;
     const cust: Customer = {
-      ...c, id: 'c' + Date.now(), code: 'CUST-' + String(n).padStart(6, '0'), phone: '+91 ' + digits10(c.phone).replace(/(\d{5})(\d{5})/, '$1 $2'),
+      ...c, id: 'c' + uid(), code: 'CUST-' + String(n).padStart(6, '0'), phone: '+91 ' + digits10(c.phone).replace(/(\d{5})(\d{5})/, '$1 $2'),
       creditLimit: 0, outstanding: 0, status: 'Active', joined: now(), agentId: s.me, approval: 'Pending',
     };
     set({ customers: [cust, ...s.customers] });
@@ -360,7 +368,7 @@ export const useStore = create<State>((set, get) => ({
     }
     const by = staffName(s.me);
     const at = now();
-    const moves: StockMove[] = o.lines.map((l, i) => ({ id: `mv${Date.now()}-${i}`, godownId: g!, productId: l.productId, kg: l.kg, qty: -l.qty, kind: 'Packed', ref: o.orderNo, by, at }));
+    const moves: StockMove[] = o.lines.map((l, i) => ({ id: `mv${uid()}-${i}`, godownId: g!, productId: l.productId, kg: l.kg, qty: -l.qty, kind: 'Packed', ref: o.orderNo, by, at }));
     set(st => ({ stock: [...moves, ...st.stock], orders: st.orders.map(x => (x.id === id ? { ...x, stockShort: undefined } : x)) }));
     get().advance(id, 'Packed', {}, 'Packed and invoiced');
     checkLow(g!, o.lines.map(l => [l.productId, l.kg] as [string, PackSize]));
@@ -385,11 +393,11 @@ export const useStore = create<State>((set, get) => ({
     const c = s.customers.find(x => x.id === customerId)!;
     const balance = Math.max(0, c.outstanding - amount);
     const at = now();
-    const pay: Payment = { id: 'p' + Date.now(), payNo: 'PAY-' + (3400 + s.payments.length), customerId, amount, method: 'repayment', mode, status: 'Received', at, ref };
+    const pay: Payment = { id: 'p' + uid(), payNo: payNo(), customerId, amount, method: 'repayment', mode, status: 'Received', at, ref };
     set({
       payments: [pay, ...s.payments],
       customers: s.customers.map(x => (x.id === customerId ? { ...x, outstanding: balance } : x)),
-      ledger: [{ id: 'l' + Date.now(), customerId, type: 'Repayment', ref: pay.payNo, amount: -amount, balance, at }, ...s.ledger],
+      ledger: [{ id: 'l' + uid(), customerId, type: 'Repayment', ref: pay.payNo, amount: -amount, balance, at }, ...s.ledger],
     });
     notify([{ to: 'customer', toId: customerId, icon: 'checkmark-circle', title: 'Payment received', body: `${rupeeText(amount)} by ${mode}. Thank you! Dues now ${rupeeText(balance)}.`, link: { screen: 'Payments' } }]);
   },
@@ -421,7 +429,7 @@ export const useStore = create<State>((set, get) => ({
   requestCredit: (amount, reason) => {
     const s = get();
     const c = s.customers.find(x => x.id === s.me)!;
-    const r: CreditRequest = { id: 'cr' + Date.now(), customerId: c.id, amount, reason, at: now(), status: 'Pending' };
+    const r: CreditRequest = { id: 'cr' + uid(), customerId: c.id, amount, reason, at: now(), status: 'Pending' };
     set({ creditRequests: [r, ...s.creditRequests] });
     notify([{ to: 'admin', icon: 'trending-up', title: 'Credit limit request', body: `${c.name} wants ${rupeeText(amount)} (now ${rupeeText(c.creditLimit)})${reason ? `: ${reason}` : ''}`, link: { screen: 'AdminCustomer', params: { id: c.id } } }]);
   },
@@ -444,18 +452,18 @@ export const useStore = create<State>((set, get) => ({
       set({ godowns: s.godowns.map(x => (x.id === g.id ? upd : x)) });
       return upd;
     }
-    const n = Math.max(0, ...s.godowns.map(x => Number(x.code.replace(/\D/g, '')))) + 1;
-    const created: Godown = { ...g, id: 'g' + Date.now().toString(36), code: 'GD' + String(n).padStart(3, '0'), joined: now(), active: false };
+    const n = take('godown') ?? Math.max(0, ...s.godowns.map(x => Number(x.code.replace(/\D/g, '')))) + 1;
+    const created: Godown = { ...g, id: 'g' + uid(), code: 'GD' + String(n).padStart(3, '0'), joined: now(), active: false };
     set({ godowns: [...s.godowns, created] });
     return created;
   },
   addStock: (godownId, items, note) => {
     const by = staffName(get().me), at = now();
-    const moves: StockMove[] = items.filter(i => i.qty > 0).map((i, k) => ({ id: `mv${Date.now()}-${k}`, godownId, productId: i.productId, kg: i.kg, qty: i.qty, kind: 'Received', note: note || 'Received from mill', by, at }));
+    const moves: StockMove[] = items.filter(i => i.qty > 0).map((i, k) => ({ id: `mv${uid()}-${k}`, godownId, productId: i.productId, kg: i.kg, qty: i.qty, kind: 'Received', note: note || 'Received from mill', by, at }));
     set(s => ({ stock: [...moves, ...s.stock] }));
   },
   adjustStock: (godownId, productId, kg, qty, reason) => {
-    const mv: StockMove = { id: `mv${Date.now()}`, godownId, productId, kg, qty, kind: 'Adjusted', note: reason, by: staffName(get().me), at: now() };
+    const mv: StockMove = { id: `mv${uid()}`, godownId, productId, kg, qty, kind: 'Adjusted', note: reason, by: staffName(get().me), at: now() };
     set(s => ({ stock: [mv, ...s.stock] }));
     if (qty < 0) checkLow(godownId, [[productId, kg]]);
   },
@@ -484,7 +492,7 @@ export const useStore = create<State>((set, get) => ({
       return upd;
     }
     const pre = st.role === 'delivery' ? 'a' : st.role === 'godown' ? 's' : 'ad';
-    const created: Staff = { ...st, id: pre + Date.now().toString(36) } as Staff;
+    const created: Staff = { ...st, id: pre + uid() } as Staff;
     set({ staff: [...s.staff, created] });
     return created;
   },
@@ -528,7 +536,7 @@ function notify(list: { to: Role; toId?: string; title: string; body: string; ic
   const orders = useStore.getState().orders;
   // A godown message goes to the godown that holds that order (resolved from the order it links to).
   const withGodown = list.map(n => (n.to === 'godown' && !n.toId && n.link?.params?.id ? { ...n, toId: orders.find(o => o.id === n.link!.params.id)?.godownId } : n));
-  const notes: Note[] = withGodown.filter(n => n.to === 'admin' || n.toId).map(n => ({ ...n, id: 'n' + Date.now() + '-' + noteSeq++, at, read: false }));
+  const notes: Note[] = withGodown.filter(n => n.to === 'admin' || n.toId).map(n => ({ ...n, id: 'n' + uid() + '-' + noteSeq++, at, read: false }));
   if (notes.length) useStore.setState(s => ({ notes: [...notes, ...s.notes] }));
 }
 export const isMine = (n: Note, role: Role | null, me: string) =>
@@ -566,7 +574,7 @@ function restock(o: Order, note: string) {
   const packed = o.timeline.some(t => t.status === 'Packed') && !['Delivered', 'Completed', 'Cancelled', 'Rejected'].includes(o.status);
   if (!packed || !o.godownId) return;
   const by = staffName(useStore.getState().me), at = now();
-  const moves: StockMove[] = o.lines.map((l, i) => ({ id: `mv${Date.now()}-r${i}`, godownId: o.godownId!, productId: l.productId, kg: l.kg, qty: l.qty, kind: 'Returned', ref: o.orderNo, note, by, at }));
+  const moves: StockMove[] = o.lines.map((l, i) => ({ id: `mv${uid()}-r${i}`, godownId: o.godownId!, productId: l.productId, kg: l.kg, qty: l.qty, kind: 'Returned', ref: o.orderNo, note, by, at }));
   useStore.setState(s => ({ stock: [...moves, ...s.stock] }));
 }
 
@@ -581,7 +589,7 @@ function charge(orderId: string) {
   useStore.setState({
     orders: s.orders.map(x => (x.id === orderId ? { ...x, charged: true } : x)),
     customers: s.customers.map(x => (x.id === c.id ? { ...x, outstanding: balance } : x)),
-    ledger: [{ id: 'l' + Date.now(), customerId: c.id, type: 'Credit purchase', ref: o.orderNo, amount: amt, balance, at: new Date().toISOString() }, ...s.ledger],
+    ledger: [{ id: 'l' + uid(), customerId: c.id, type: 'Credit purchase', ref: o.orderNo, amount: amt, balance, at: new Date().toISOString() }, ...s.ledger],
   });
 }
 function uncharge(orderId: string) {
@@ -594,7 +602,7 @@ function uncharge(orderId: string) {
   useStore.setState({
     orders: s.orders.map(x => (x.id === orderId ? { ...x, charged: false } : x)),
     customers: s.customers.map(x => (x.id === c.id ? { ...x, outstanding: balance } : x)),
-    ledger: [{ id: 'l' + Date.now(), customerId: c.id, type: 'Repayment', ref: `${o.orderNo} cancelled`, amount: -amt, balance, at: new Date().toISOString() }, ...s.ledger],
+    ledger: [{ id: 'l' + uid(), customerId: c.id, type: 'Repayment', ref: `${o.orderNo} cancelled`, amount: -amt, balance, at: new Date().toISOString() }, ...s.ledger],
   });
 }
 

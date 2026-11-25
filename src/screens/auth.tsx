@@ -7,7 +7,7 @@ import { C, F, R } from '../theme';
 import { Btn, Eyebrow, Field, H1, H2, Logo, Ornament, P, Row, Small } from '../ui';
 import { PRODUCTS, ART, digits10 } from '../data';
 import { Role, useStore, findAgent, findCustomerByPhone, maskPhone, findStaffByPhone } from '../store';
-import { requestOtp, verifyOtp, ApiError, OtpSent } from '../api';
+import { requestOtp, verifyOtp, ApiError, OtpSent, loadAll, finishLogin, ServerUser } from '../api';
 
 export function Welcome({ navigation }: any) {
   const ins = useSafeAreaInsets();
@@ -69,12 +69,9 @@ function StaffLogin({ navigation }: any) {
   // Only numbers the admin registered can log in as staff.
   const send = () => {
     if (!ok) return;
-    const st = findStaffByPhone(role, phone);
-    if (!st) return setErr(`This number isn't registered as ${label}. Ask the admin to add you in Staff.`);
-    if (st.active === false) return setErr('Your staff account is deactivated. Please contact the admin.');
     setSending(true); setErr('');
     requestOtp(role, phone)
-      .then(sent => navigation.navigate('Otp', { phone, role, id: st.id, name: st.name, identifier: phone, sent }))
+      .then(sent => navigation.navigate('Otp', { phone, role, identifier: phone, sent }))
       .catch((e: ApiError) => setErr(e.message))
       .finally(() => setSending(false));
   };
@@ -249,24 +246,20 @@ function SignIn({ side, onBack, navigation }: { side: Side; onBack: () => void; 
   const send = () => {
     if (!ok) return;
     setMsg(null);
-    if (!dark) {
-      const a = findAgent(val);
-      if (!a) return setMsg({ icon: 'alert-circle', title: 'Agent ID not found', body: 'Check the ID on your joining letter, or ask the admin.' });
-      if (!a.active) return setMsg({ icon: 'lock-closed', title: 'This Agent ID is deactivated', body: 'Please contact the admin to activate your account.' });
-      return go('agent', a.id, { phone: a.phone, role: 'agent', id: a.id, name: a.name, identifier: a.id });
-    }
-    const c = findCustomerByPhone(val);
-    if (!c) return setMsg({ icon: 'person-add-outline', title: 'This number is not registered', body: 'Ask a Shambhavi agent to create your account. You can log in once the admin approves it.' });
-    if (c.approval === 'Pending') return setMsg({ icon: 'time-outline', title: 'Waiting for approval', body: `Your account (${c.code}) is with the admin. Your agent will let you know once it's approved.` });
-    if (c.approval === 'Rejected') return setMsg({ icon: 'close-circle-outline', title: "Your account wasn't approved", body: `${c.rejectReason ? c.rejectReason + '. ' : ''}Please contact your agent.` });
-    if (c.status !== 'Active') return setMsg({ icon: 'lock-closed', title: 'Your account is on hold', body: 'Please call the mill to sort this out.' });
-    go('customer', val, { phone: val, role: 'customer', id: c.id, name: c.owner.split(' ')[0], identifier: val });
+    if (!dark) return go('agent', val.trim().toUpperCase(), { phone: '', role: 'agent', identifier: val.trim().toUpperCase() });
+    go('customer', val, { phone: val, role: 'customer', identifier: val });
   };
   const go = (role: Role, identifier: string, params: any) => {
     setSending(true);
     requestOtp(role, identifier)
       .then(sent => navigation.navigate('Otp', { ...params, sent }))
-      .catch((e: ApiError) => setMsg({ icon: 'alert-circle', title: e.status === 429 ? 'Please wait' : e.status === 0 ? 'No internet' : 'Could not send the code', body: e.message }))
+      .catch((e: ApiError) => setMsg(
+        e.status === 404 ? (role === 'agent'
+          ? { icon: 'alert-circle', title: 'Agent ID not found', body: 'Check the ID on your joining letter, or ask the admin.' }
+          : { icon: 'person-add-outline', title: 'This number is not registered', body: 'Ask a Shambhavi agent to create your account. You can log in once the admin approves it.' })
+        : e.status === 403 && /approval/.test(e.message) ? { icon: 'time-outline', title: 'Waiting for approval', body: "Your account is with the admin. Your agent will let you know once it's approved." }
+        : e.status === 403 ? { icon: 'lock-closed', title: role === 'agent' ? 'This Agent ID is switched off' : "Your account isn't active", body: role === 'agent' ? 'Please contact the admin.' : 'Please contact your agent or call the mill.' }
+        : { icon: 'alert-circle', title: e.status === 429 ? 'Please wait' : e.status === 0 ? 'No internet' : 'Could not send the code', body: e.message }))
       .finally(() => setSending(false));
   };
 
@@ -323,7 +316,9 @@ function SignIn({ side, onBack, navigation }: { side: Side; onBack: () => void; 
 const WELCOME_NAME: Record<Role, string> = { customer: 'Ramesh', agent: 'Agent', godown: 'Manjunath', delivery: 'Ravi', admin: 'Admin' };
 
 export function Otp({ navigation, route }: any) {
-  const { phone, role, id, name, identifier, sent: firstSent } = route.params as { phone: string; role: Role; id?: string; name?: string; identifier: string; sent: OtpSent };
+  const { phone, role, identifier, sent: firstSent } = route.params as { phone: string; role: Role; identifier: string; sent: OtpSent };
+  const [who, setWho] = useState<ServerUser | null>(null);
+  const name = who?.name;
   const [code, setCode] = useState('');
   const [sent, setSent] = useState<OtpSent>(firstSent);
   const [sentAt, setSentAt] = useState(Date.now());
@@ -337,7 +332,7 @@ export function Otp({ navigation, route }: any) {
   const [err, setErr] = useState('');
   const [phase, setPhase] = useState<'enter' | 'verifying' | 'success'>('enter');
   const ref = useRef<any>(null);
-  const login = useStore(s => s.login);
+  const whoRef = useRef<ServerUser | null>(null);
   const ins = useSafeAreaInsets();
   const nd = Platform.OS !== 'web';
 
@@ -364,7 +359,7 @@ export function Otp({ navigation, route }: any) {
         Animated.timing(words, { toValue: 1, duration: 450, delay: 180, useNativeDriver: nd }),
       ]),
       Animated.delay(650),
-    ]).start(() => login(role, phone, id));
+    ]).start(() => whoRef.current && finishLogin(whoRef.current));
   };
 
   const verify = (c = code) => {
@@ -375,7 +370,7 @@ export function Otp({ navigation, route }: any) {
     // Boxes light up one by one while we verify
     Animated.stagger(70, fill.map(v => Animated.timing(v, { toValue: 1, duration: 180, useNativeDriver: false }))).start();
     verifyOtp(role, identifier, c)
-      .then(() => success())
+      .then(async u => { await loadAll(); whoRef.current = u; setWho(u); success(); })
       .catch((e: ApiError) => {
         fill.forEach(v => v.setValue(0));
         setPhase('enter'); setErr(e.message); setCode(''); doShake();

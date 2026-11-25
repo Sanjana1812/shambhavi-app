@@ -136,6 +136,10 @@ export function AdminCash() {
   // Needs action: not counted yet, or short and not settled.
   const open = (c: CashSubmission) => c.status === 'Submitted' || (c.status === 'Mismatch' && (c.verified ?? 0) < c.declared && (!c.resolution || (c.resolution === 'Recover' && !c.recovered)));
   const [tab, setTab] = useState<'check' | 'done'>(cash.some(open) ? 'check' : 'done');
+  // New hand-overs can arrive while this screen is open: show them straight away.
+  const newOpen = cash.filter(open).length;
+  const lastOpen = React.useRef(newOpen);
+  React.useEffect(() => { if (newOpen > lastOpen.current) setTab('check'); lastOpen.current = newOpen; }, [newOpen]);
   const [count, setCount] = useState<CashSubmission | undefined>();
   const list = cash.filter(c => (tab === 'check' ? open(c) : !open(c))).sort((a, b) => b.date.localeCompare(a.date));
   const toCheck = cash.filter(c => c.status === 'Submitted');

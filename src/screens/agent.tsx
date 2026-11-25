@@ -8,6 +8,7 @@ import { C, F, R } from '../theme';
 import { APPROVAL_TONE, Badge, NextStep, Btn, Card, Chip, Divider, Empty, Eyebrow, Field, Footer, H2, H3, KV, MaroonCard, Ornament, P, Row, Screen, Small, fmtDate } from '../ui';
 import { AREAS, Customer, digits10 } from '../data';
 import { useStore } from '../store';
+import { reserve, saved, useSync } from '../api';
 
 const ND = Platform.OS !== 'web';
 type Filter = 'All' | 'Pending' | 'Approved' | 'Rejected';
@@ -195,10 +196,16 @@ export function AddCustomer({ navigation }: any) {
   };
   const valid = !Object.values(errs).some(Boolean);
   const E = (k: keyof typeof errs) => (tried || (k === 'phone' && dup)) && errs[k] ? <Text style={{ fontFamily: F.body, fontSize: 12.5, color: C.red, marginTop: -8, marginBottom: 12 }}>{errs[k]}</Text> : null;
-  const submit = () => {
+  const [sending, setSending] = useState(false);
+  const submit = async () => {
     setTried(true);
-    if (!valid) return;
+    if (!valid || sending) return;
+    setSending(true);
+    if (!(await reserve('customer'))) return setSending(false);
     const c = addCustomer({ name: f.name.trim(), owner: f.owner.trim(), phone: f.phone, address: f.address.trim(), area: f.area.trim(), gstin: f.gstin || undefined, notes: f.notes.trim() || undefined });
+    const ok = await saved();
+    setSending(false);
+    if (!ok || useSync.getState().status === 'error') return;
     navigation.replace('CustomerAdded', { id: c.id });
   };
   const today = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });

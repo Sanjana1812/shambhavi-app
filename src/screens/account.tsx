@@ -7,6 +7,7 @@ import { C, F, R, rupee } from '../theme';
 import { Badge, Btn, Card, Chip, Divider, Empty, Eyebrow, Field, Footer, H1, H2, H3, KV, MaroonCard, Ornament, P, Row, Screen, Small, fmtDate } from '../ui';
 import { ART, PAY_LABEL, digits10 } from '../data';
 import { useStore } from '../store';
+import { reserve } from '../api';
 import { Sheet } from './delivery';
 
 export function Account({ navigation }: any) {
@@ -352,6 +353,7 @@ export function Gateway({ navigation, route }: any) {
     const r = await startPayment({ amount, purpose, customerId: me });
     if (r.ok && purpose === 'order') {
       // The order is only created after the payment is confirmed.
+      if (!(await reserve('order'))) { setMsg('Payment received, but the order could not be saved. Please call the mill.'); setState('error'); return; }
       const o = placeOrder('advance', r.paymentId);
       navigation.reset({ index: 1, routes: [{ name: 'Tabs' }, { name: 'OrderPlaced', params: { id: o.id } }] });
     } else if (r.ok) navigation.replace('Dues');
