@@ -8,11 +8,20 @@ export const BASE = Platform.OS === 'web' ? '' : 'https://shambhavi-app.vercel.a
 const TOKEN_KEY = 'shambhavi.token';
 const POLL_MS = 8000;
 
+// The login token is kept in the browser's storage on the web, and in the phone's secure storage in the app.
+const secure = Platform.OS === 'web' ? null : (require('expo-secure-store') as typeof import('expo-secure-store'));
+const SECURE_KEY = 'shambhavi_token';
 let token: string | null = null;
 try { token = Platform.OS === 'web' ? globalThis.localStorage?.getItem(TOKEN_KEY) ?? null : null; } catch { token = null; }
+const tokenReady: Promise<void> = secure
+  ? secure.getItemAsync(SECURE_KEY).then(t => { if (!token) token = t; }).catch(() => {})
+  : Promise.resolve();
 export const setToken = (t: string | null) => {
   token = t;
-  try { if (Platform.OS === 'web') t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch { /* storage blocked */ }
+  try {
+    if (secure) (t ? secure.setItemAsync(SECURE_KEY, t) : secure.deleteItemAsync(SECURE_KEY)).catch(() => {});
+    else t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY);
+  } catch { /* storage blocked */ }
 };
 
 export const authHeader = (): Record<string, string> => (token ? { Authorization: `Bearer ${token}` } : {});
@@ -58,6 +67,7 @@ export function finishLogin(user: ServerUser) {
 
 /** Opening the app again: stay logged in if the server login is still valid. */
 export async function restoreLogin() {
+  await tokenReady;
   if (!token) return;
   try {
     const { user } = await call<{ user: ServerUser }>('/api/auth/me');
