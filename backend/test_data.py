@@ -46,4 +46,14 @@ r = push(agent, {'kind': 'staff', 'id': 's9', 'data': {'id': 's9', 'name': 'X', 
 r = c.post('/api/next/invoice', headers=shop); ok(r.status_code == 403, 'shop cannot take a bill number')
 ok(all(i['kind'] not in ('cash', 'stock') for i in get(shop)['items']), 'shop sees no cash or stock records')
 ok(not any(i['kind'] == 'customer' and i['id'] != 'c1' for i in get(shop)['items']), 'shop sees only its own account')
+# bills
+inv = c.post('/api/next/invoice', headers=gd1).json()['value']
+cur = rec('order', order['id'])
+r = push(gd1, {'kind': 'order', 'id': order['id'], 'data': {**cur, 'invoiceNo': f'INV/2026-27/{inv:05d}'}}); ok(r.status_code == 200, 'GD001 adds a server bill number')
+r = c.get(f"/api/bill/{order['id']}", headers=shop); ok(r.status_code == 200 and r.content[:4] == b'%PDF', 'shop can download its bill PDF')
+r = c.get(f"/api/bill/{order['id']}", headers=gd1); ok(r.status_code == 200, 'its godown can download the bill')
+r = c.get(f"/api/bill/{order['id']}", headers=ravi); ok(r.status_code == 200, 'the assigned delivery boy can download the bill')
+r = c.get(f"/api/bill/{order['id']}", headers=gd2); ok(r.status_code == 404, 'another godown cannot open the bill')
+r = c.get(f"/api/bill/{order['id']}", headers=kiran); ok(r.status_code == 404, 'another delivery boy cannot open the bill')
+r = c.get(f"/api/bill/{order['id']}"); ok(r.status_code == 401, 'no login, no bill')
 print(f'\n{sum(res)}/{len(res)} passed'); sys.exit(0 if all(res) else 1)

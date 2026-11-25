@@ -4,7 +4,7 @@ import { Platform, AppState } from 'react-native';
 import { create } from 'zustand';
 import { useStore, Role, setReserved } from './store';
 
-const BASE = Platform.OS === 'web' ? '' : 'https://shambhavi-app.vercel.app';
+export const BASE = Platform.OS === 'web' ? '' : 'https://shambhavi-app.vercel.app';
 const TOKEN_KEY = 'shambhavi.token';
 const POLL_MS = 8000;
 
@@ -14,6 +14,8 @@ export const setToken = (t: string | null) => {
   token = t;
   try { if (Platform.OS === 'web') t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch { /* storage blocked */ }
 };
+
+export const authHeader = (): Record<string, string> => (token ? { Authorization: `Bearer ${token}` } : {});
 
 export class ApiError extends Error { constructor(msg: string, public status: number, public data: any) { super(msg); } }
 

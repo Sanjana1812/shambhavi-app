@@ -5,6 +5,7 @@ import { C, F, R, rupee } from '../theme';
 import { Badge, Btn, Card, Chip, Divider, Empty, Eyebrow, H1, H2, H3, KV, Logo, Ornament, P, ProductThumb, Row, Screen, Small, fmtDate } from '../ui';
 import { Order, OrderStatus, PAY_LABEL, gstRate, lineTotal, orderTax, orderTotal, productById } from '../data';
 import { useStore, findStaff, deliveryStaff } from '../store';
+import { downloadBill, shareBill } from '../bill';
 
 const DONE = ['Completed', 'Cancelled', 'Rejected'];
 
@@ -186,6 +187,15 @@ export function Invoice({ route }: any) {
   const o = useStore(s => s.orders.find(x => x.id === route.params.id))!;
   const cust = useStore(st => st.customers.find(c => c.id === o.customerId))!;
   const [note, setNote] = useState('');
+  const [noteErr, setNoteErr] = useState(false);
+  const [busy, setBusy] = useState<'' | 'dl' | 'share'>('');
+  const run = async (what: 'dl' | 'share') => {
+    setBusy(what); setNote('');
+    const info = { orderId: o.id, invoiceNo: o.invoiceNo ?? '', total: rupee(orderTotal(o)), shopName: cust.name, phone: cust.phone };
+    try { setNote(await (what === 'dl' ? downloadBill(info) : shareBill(info))); setNoteErr(false); }
+    catch (e: any) { setNote(e?.message ?? 'Could not get the bill.'); setNoteErr(true); }
+    finally { setBusy(''); }
+  };
   const placed = o.timeline.find(t => t.status === 'Packed')?.at ?? o.placedAt;
   const taxable = orderTotal(o) - orderTax(o);
   return (
@@ -240,10 +250,10 @@ export function Invoice({ route }: any) {
         </View>
       </View>
       <Row gap={10} style={{ marginTop: 18 }}>
-        <Btn title="Download" icon="download-outline" style={{ flex: 1 }} onPress={() => setNote('PDF download connects to the server next week.')} />
-        <Btn title="Share" icon="logo-whatsapp" variant="outline" style={{ flex: 1 }} onPress={() => setNote('WhatsApp share connects next week.')} />
+        <Btn title={busy === 'dl' ? 'Getting PDF…' : 'Download'} icon="download-outline" style={{ flex: 1 }} disabled={!!busy} onPress={() => run('dl')} />
+        <Btn title={busy === 'share' ? 'Getting PDF…' : 'WhatsApp'} icon="logo-whatsapp" variant="outline" style={{ flex: 1 }} disabled={!!busy} onPress={() => run('share')} />
       </Row>
-      {note ? <Small style={{ textAlign: 'center', marginTop: 10 }}>{note}</Small> : null}
+      {note ? <Small style={{ textAlign: 'center', marginTop: 10, color: noteErr ? C.red : C.mute }}>{note}</Small> : null}
     </Screen>
   );
 }

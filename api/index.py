@@ -580,3 +580,193 @@ def next_number(name: str, me=Depends(current_user)):
     with db() as conn:
         v = conn.execute("update counters set value = value + 1 where name=%s returning value", (name,)).fetchone()["value"]
     return {"value": v}
+
+
+# =====================================================================
+# PDF bill (tax invoice)
+# =====================================================================
+from fastapi.responses import Response
+
+BUSINESS = {
+    "name": "Shambhavi Trading",
+    "address": os.environ.get("BIZ_ADDRESS", "Mysuru, Karnataka"),
+    "phone": os.environ.get("BIZ_PHONE", ""),
+    "gstin": os.environ.get("BIZ_GSTIN", "29XXXXX0000X1Z0"),  # placeholder until the real GSTIN is set
+}
+PRODUCT_NAMES = {"rnr-raw": "RNR Raw Rice", "rnr-steam": "RNR Steam Rice", "sona-raw": "Sona Raw Rice",
+                 "sona-steam": "Sona Steam Rice", "basmati": "Classic Basmati"}
+PAY_LABEL = {"advance": "Paid online (advance)", "cod": "Cash on Delivery", "credit": "Credit (pay later)"}
+FONTS = os.path.join(os.path.dirname(__file__), "fonts")
+
+
+def gst_rate(kg: int) -> float:
+    return 0.05 if kg <= 25 else 0.0  # packed rice up to 25 kg: 5% GST; a 26 kg pack: nil
+
+
+def inr(x: float) -> str:
+    """Indian grouping: 1,23,456.00"""
+    neg, x = x < 0, abs(round(x, 2))
+    whole, paise = divmod(round(x * 100), 100)
+    s = str(whole)
+    if len(s) > 3:
+        head, tail = s[:-3], s[-3:]
+        parts = []
+        while len(head) > 2:
+            parts.insert(0, head[-2:]); head = head[:-2]
+        if head:
+            parts.insert(0, head)
+        s = ",".join(parts) + "," + tail
+    return ("-" if neg else "") + f"₹{s}.{paise:02d}"
+
+
+_ONES = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve",
+         "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"]
+_TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"]
+
+
+def _two(n):
+    return _ONES[n] if n < 20 else _TENS[n // 10] + (" " + _ONES[n % 10] if n % 10 else "")
+
+
+def _three(n):
+    return (_ONES[n // 100] + " Hundred" + (" " + _two(n % 100) if n % 100 else "")) if n >= 100 else _two(n)
+
+
+def in_words(amount: float) -> str:
+    rupees, paise = divmod(round(amount * 100), 100)
+    if rupees == 0:
+        words = "Zero"
+    else:
+        parts, n = [], rupees
+        for unit, size in (("Crore", 10_000_000), ("Lakh", 100_000), ("Thousand", 1000)):
+            if n >= size:
+                parts.append(_three(n // size) if unit != "Crore" else in_words(n // size).replace("Rupees ", "").replace(" Only", ""))
+                parts[-1] += " " + unit
+                n %= size
+        if n:
+            parts.append(_three(n))
+        words = " ".join(parts)
+    out = "Rupees " + words
+    if paise:
+        out += " and " + _two(paise) + " Paise"
+    return out + " Only"
+
+
+def make_bill_pdf(order: dict, cust: dict) -> bytes:
+    from fpdf import FPDF
+    MAROON, GOLD, INK, MUTE, LINE, CREAM = (42, 8, 8), (184, 146, 63), (42, 8, 8), (106, 74, 68), (216, 192, 154), (250, 244, 235)
+    pdf = FPDF(format="A4", unit="mm")
+    pdf.set_auto_page_break(True, margin=18)
+    pdf.add_font("Poppins", "", os.path.join(FONTS, "Poppins_400Regular.ttf"))
+    pdf.add_font("Poppins", "B", os.path.join(FONTS, "Poppins_600SemiBold.ttf"))
+    pdf.add_font("Playfair", "", os.path.join(FONTS, "PlayfairDisplay_700Bold.ttf"))
+    pdf.add_font("Jost", "", os.path.join(FONTS, "Jost_600SemiBold.ttf"))
+    pdf.set_title(f"Shambhavi bill {order.get('invoiceNo', '')}")
+    pdf.set_author("Shambhavi Trading")
+    pdf.add_page()
+    W = pdf.w - 30  # 15 mm margins
+    L = 15
+
+    # top band
+    pdf.set_fill_color(*MAROON); pdf.rect(0, 0, pdf.w, 6, "F")
+    pdf.set_fill_color(*GOLD); pdf.rect(0, 6, pdf.w, 0.8, "F")
+
+    # business
+    pdf.set_xy(L, 16)
+    pdf.set_font("Playfair", size=24); pdf.set_text_color(*MAROON); pdf.cell(pdf.get_string_width("Shambhavi") + 0.5, 10, "Shambhavi", new_x="END")
+    pdf.set_text_color(*GOLD); pdf.cell(0, 10, ".", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_x(L); pdf.set_font("Poppins", size=9); pdf.set_text_color(*MUTE)
+    pdf.cell(0, 5, BUSINESS["name"] + " · " + BUSINESS["address"], new_x="LMARGIN", new_y="NEXT")
+    if BUSINESS["phone"]:
+        pdf.set_x(L); pdf.cell(0, 5, "Phone: " + BUSINESS["phone"], new_x="LMARGIN", new_y="NEXT")
+    pdf.set_x(L); pdf.cell(0, 5, "GSTIN: " + BUSINESS["gstin"], new_x="LMARGIN", new_y="NEXT")
+
+    # invoice box (right)
+    packed = next((t.get("at") for t in order.get("timeline", []) if t.get("status") == "Packed"), None) or order.get("placedAt", "")
+    try:
+        d = datetime.fromisoformat(packed.replace("Z", "+00:00")).astimezone(timezone(timedelta(hours=5, minutes=30)))
+        bill_date = d.strftime("%d %b %Y")
+    except Exception:
+        bill_date = packed[:10]
+    pdf.set_xy(L + W - 70, 16)
+    pdf.set_font("Jost", size=10); pdf.set_text_color(*GOLD); pdf.cell(70, 6, "T A X   I N V O I C E", align="R", new_x="LEFT", new_y="NEXT")
+    pdf.set_x(L + W - 70); pdf.set_font("Poppins", "B", size=11); pdf.set_text_color(*INK)
+    pdf.cell(70, 6, order.get("invoiceNo") or "Not billed yet", align="R", new_x="LEFT", new_y="NEXT")
+    pdf.set_x(L + W - 70); pdf.set_font("Poppins", size=9); pdf.set_text_color(*MUTE)
+    pdf.cell(70, 5, f"Date: {bill_date}", align="R", new_x="LEFT", new_y="NEXT")
+    pdf.set_x(L + W - 70); pdf.cell(70, 5, f"Order: {order.get('orderNo', '')}", align="R", new_x="LMARGIN", new_y="NEXT")
+
+    # bill to
+    y = max(pdf.get_y(), 44) + 4
+    pdf.set_draw_color(*LINE); pdf.line(L, y, L + W, y)
+    pdf.set_xy(L, y + 4)
+    pdf.set_font("Jost", size=8.5); pdf.set_text_color(*GOLD); pdf.cell(0, 5, "B I L L   T O", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_x(L); pdf.set_font("Poppins", "B", size=11.5); pdf.set_text_color(*INK); pdf.cell(0, 6, cust.get("name", ""), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Poppins", size=9); pdf.set_text_color(*MUTE)
+    for line in (f"{cust.get('owner', '')} · {cust.get('phone', '')}", f"Customer {cust.get('code', '')}" + (f" · GSTIN {cust['gstin']}" if cust.get("gstin") else ""),
+                 order.get("address") or cust.get("address", "")):
+        pdf.set_x(L); pdf.multi_cell(W * 0.7, 5, line, new_x="LMARGIN", new_y="NEXT")
+
+    # items table
+    y = pdf.get_y() + 6
+    cols = [("#", 8, "L"), ("Item", 62, "L"), ("HSN", 16, "L"), ("Bags", 16, "R"), ("Rate", 24, "R"), ("GST", 14, "R"), ("Amount", W - 140, "R")]
+    pdf.set_xy(L, y); pdf.set_fill_color(*CREAM); pdf.set_font("Jost", size=9); pdf.set_text_color(*MUTE)
+    for name, w, a in cols:
+        pdf.cell(w, 8, name.upper(), align=a, fill=True)
+    pdf.ln(8)
+    total = taxable = tax5 = 0.0
+    pdf.set_font("Poppins", size=9.5); pdf.set_text_color(*INK)
+    for i, l in enumerate(order.get("lines", []), 1):
+        amt = l["price"] * l["qty"]; r = gst_rate(l["kg"]); tv = amt / (1 + r)
+        total += amt; taxable += tv; tax5 += amt - tv
+        vals = [str(i), f"{PRODUCT_NAMES.get(l['productId'], l['productId'])} · {l['kg']} kg bag", "1006", str(l["qty"]), inr(l["price"]), f"{int(r * 100)}%", inr(amt)]
+        pdf.set_x(L)
+        for (name, w, a), v in zip(cols, vals):
+            pdf.cell(w, 8, v, align=a)
+        pdf.ln(8)
+        pdf.set_draw_color(*LINE); pdf.line(L, pdf.get_y(), L + W, pdf.get_y())
+
+    # totals
+    pdf.ln(3)
+    def row(k, v, bold=False, big=False):
+        pdf.set_x(L + W - 80)
+        pdf.set_font("Poppins", "B" if bold else "", size=12 if big else 9.5)
+        pdf.set_text_color(*(INK if bold else MUTE)); pdf.cell(45, 7 if big else 6, k)
+        pdf.set_text_color(*INK); pdf.cell(35, 7 if big else 6, v, align="R", new_x="LMARGIN", new_y="NEXT")
+    row("Taxable value", inr(taxable))
+    row("CGST", inr(tax5 / 2))
+    row("SGST", inr(tax5 / 2))
+    pdf.set_draw_color(*GOLD); pdf.line(L + W - 80, pdf.get_y() + 1, L + W, pdf.get_y() + 1); pdf.ln(3)
+    row("Total", inr(total), bold=True, big=True)
+    pdf.ln(2)
+    pdf.set_x(L); pdf.set_font("Poppins", size=9); pdf.set_text_color(*MUTE)
+    pdf.multi_cell(W, 5, f"Amount in words: {in_words(total)}", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_x(L)
+    pay = PAY_LABEL.get(order.get("method"), order.get("method", ""))
+    pdf.multi_cell(W, 5, f"Payment: {pay} · {order.get('payStatus', '')}", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_x(L); pdf.set_font("Poppins", size=8); pdf.multi_cell(W, 4.5, "Prices include GST. Rice in packs up to 25 kg: 5% GST (2.5% CGST + 2.5% SGST). 26 kg packs: nil.", new_x="LMARGIN", new_y="NEXT")
+
+    # footer
+    pdf.set_y(-32)
+    pdf.set_draw_color(*GOLD); pdf.line(pdf.w / 2 - 20, pdf.get_y(), pdf.w / 2 + 20, pdf.get_y())
+    pdf.ln(3); pdf.set_font("Playfair", size=11); pdf.set_text_color(*MAROON)
+    pdf.cell(0, 6, "Thank you for choosing Shambhavi", align="C", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Poppins", size=8); pdf.set_text_color(*MUTE)
+    pdf.cell(0, 5, "Perfectly aged rice · This is a computer-made bill and needs no signature.", align="C")
+    return bytes(pdf.output())
+
+
+@app.get("/api/bill/{order_id}")
+def bill_pdf(order_id: str, me=Depends(current_user)):
+    where, params = visible_sql(me)
+    with db() as conn:
+        o = conn.execute(f"select data from records where kind='order' and id=%s and not deleted and ({where})", [order_id, *params]).fetchone()
+        if not o:
+            raise HTTPException(404, "Bill not found, or not yours to open.")
+        order = o["data"]
+        if not order.get("invoiceNo"):
+            raise HTTPException(400, "This order has no bill yet. The bill is made when the godown packs it.")
+        c = conn.execute("select data from records where kind='customer' and id=%s", (order.get("customerId"),)).fetchone()
+    pdf = make_bill_pdf(order, c["data"] if c else {})
+    name = "Shambhavi-" + re.sub(r"[^A-Za-z0-9-]", "-", order["invoiceNo"]) + ".pdf"
+    return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{name}"', "Cache-Control": "private, no-store"})
