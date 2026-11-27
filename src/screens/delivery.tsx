@@ -11,6 +11,7 @@ import { Badge, Btn, NextStep, Card, Chip, Divider, Empty, Eyebrow, Footer, H2, 
 import { ART, Order, PAY_LABEL, orderKg, orderTotal, productById } from '../data';
 import { Bell } from './notify';
 import { useStore, cashInHand, findStaff, deliveryStaff } from '../store';
+import { useAppInfo } from '../api';
 
 const ND = Platform.OS !== 'web';
 const area = (addr: string) => { const p = addr.split(','); return (p.length > 1 ? p[p.length - 2] : p[0]).trim(); };
@@ -27,14 +28,15 @@ function useMyRun() {
 /* ---------- Header ---------- */
 export function RoleHeader({ tag = 'DELIVERY', icon = 'bicycle', navigation }: { tag?: string; icon?: keyof typeof Ionicons.glyphMap; navigation?: any }) {
   const ins = useSafeAreaInsets();
+  const testMode = useAppInfo(s => s.testMode); // while testing, the Switch button needs the room
   return (
     <View style={{ paddingTop: ins.top + 6, paddingHorizontal: 18, paddingBottom: 10, backgroundColor: C.bar, borderBottomWidth: 1, borderColor: C.line }}>
       <Row style={{ justifyContent: 'space-between', height: 40 }}>
         <Logo size={25} />
         <Row gap={4}>
-          <Row gap={6} style={{ borderWidth: 1, borderColor: C.line, backgroundColor: C.bg, paddingHorizontal: 10, paddingVertical: 5, borderRadius: R.pill }}>
+          <Row gap={6} style={{ borderWidth: 1, borderColor: C.line, backgroundColor: C.bg, paddingHorizontal: testMode ? 7 : 10, paddingVertical: 5, borderRadius: R.pill }}>
             <Ionicons name={icon} size={14} color={C.gold} />
-            <Text style={{ fontFamily: F.label, fontSize: 10.5, letterSpacing: 1.6, color: C.maroon }}>{tag}</Text>
+            {testMode ? null : <Text style={{ fontFamily: F.label, fontSize: 10.5, letterSpacing: 1.6, color: C.maroon }}>{tag}</Text>}
           </Row>
           {navigation ? <Bell navigation={navigation} /> : null}
         </Row>

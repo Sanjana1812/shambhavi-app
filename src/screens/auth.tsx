@@ -7,7 +7,7 @@ import { C, F, R } from '../theme';
 import { Btn, Eyebrow, Field, H1, H2, Logo, Ornament, P, Row, Small } from '../ui';
 import { PRODUCTS, ART, digits10 } from '../data';
 import { Role, useStore, findAgent, findCustomerByPhone, maskPhone, findStaffByPhone } from '../store';
-import { requestOtp, verifyOtp, ApiError, OtpSent, loadAll, finishLogin, ServerUser } from '../api';
+import { requestOtp, verifyOtp, ApiError, OtpSent, loadAll, finishLogin, ServerUser, useAppInfo, getTestLogins, quickLogin, TestLogin } from '../api';
 
 export function Welcome({ navigation }: any) {
   const ins = useSafeAreaInsets();
@@ -15,6 +15,7 @@ export function Welcome({ navigation }: any) {
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <ScrollView contentContainerStyle={{ flexGrow: 1, paddingTop: ins.top + 20, paddingBottom: ins.bottom + 24, paddingHorizontal: 24 }}>
         <Row style={{ justifyContent: 'center' }}><Logo size={30} /></Row>
+        <TestLogins />
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', marginVertical: 20 }}>
           <View style={{ width: 300, height: 300, alignItems: 'center', justifyContent: 'center' }}>
             <View style={{ position: 'absolute', width: 300, height: 300, borderRadius: 150, borderWidth: 1, borderColor: C.line }} />
@@ -38,6 +39,52 @@ export function Welcome({ navigation }: any) {
           <Text style={{ fontFamily: F.bodyMed, color: C.mute, fontSize: 13.5 }}>Admin, Godown or Delivery <Text style={{ color: C.gold }}>→</Text></Text>
         </Pressable>
       </ScrollView>
+    </View>
+  );
+}
+
+/* Test mode only: one tap logs in as any test person. Removed automatically when real login is switched on. */
+const ROLE_LOOK: Record<Role, { label: string; icon: keyof typeof Ionicons.glyphMap }> = {
+  admin: { label: 'Admin', icon: 'shield-checkmark-outline' },
+  godown: { label: 'Godown', icon: 'cube-outline' },
+  delivery: { label: 'Delivery', icon: 'bicycle-outline' },
+  agent: { label: 'Agent', icon: 'id-card-outline' },
+  customer: { label: 'Shop', icon: 'storefront-outline' },
+};
+function TestLogins() {
+  const testMode = useAppInfo(s => s.testMode);
+  const [users, setUsers] = useState<TestLogin[] | null>(null);
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
+  useEffect(() => { if (testMode) getTestLogins().then(setUsers).catch(() => setUsers([])); }, [testMode]);
+  if (!testMode || !users?.length) return null;
+  const go = (u: TestLogin) => {
+    if (busy) return;
+    setBusy(u.id); setErr('');
+    quickLogin(u).catch((e: ApiError) => { setErr(e.message); setBusy(''); });
+  };
+  return (
+    <View style={{ marginTop: 18, padding: 14, borderRadius: R.lg, borderWidth: 1, borderStyle: 'dashed', borderColor: C.gold, backgroundColor: C.bg2 }}>
+      <Text style={{ fontFamily: F.label, fontSize: 11, letterSpacing: 1.8, color: C.gold }}>TEST LOGINS · TAP TO ENTER</Text>
+      <Small style={{ marginTop: 2, marginBottom: 10 }}>Only while testing. Use "Switch user" at the top to come back here.</Small>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {users.map(u => {
+          const look = ROLE_LOOK[u.role];
+          const on = busy === u.id;
+          return (
+            <Pressable key={u.id} onPress={() => go(u)} disabled={!!busy}
+              style={({ pressed }) => ({ flexBasis: '100%', flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 9, paddingHorizontal: 12,
+                borderRadius: R.md, borderWidth: 1, borderColor: on ? C.maroon : C.line, backgroundColor: on ? C.maroon : pressed ? C.bg : C.card, opacity: busy && !on ? 0.5 : 1 })}>
+              <Ionicons name={look.icon} size={18} color={on ? C.bg : C.maroon} />
+              <View style={{ flex: 1 }}>
+                <Text numberOfLines={1} style={{ fontFamily: F.bodySemi, fontSize: 13.5, color: on ? C.bg : C.ink }}>{on ? 'Opening…' : look.label + (u.godown ? ' · ' + u.godown : '')}</Text>
+                <Text numberOfLines={1} style={{ fontFamily: F.body, fontSize: 11.5, color: on ? C.bg : C.mute }}>{u.name}</Text>
+              </View>
+            </Pressable>
+          );
+        })}
+      </View>
+      {err ? <Small style={{ color: C.red, marginTop: 8 }}>{err}</Small> : null}
     </View>
   );
 }

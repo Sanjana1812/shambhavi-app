@@ -114,6 +114,23 @@ def public_user(u) -> dict:
 
 
 # ---------- routes ----------
+ROLE_ORDER = {"admin": 0, "godown": 1, "delivery": 2, "agent": 3, "customer": 4}
+
+
+@app.get("/api/test-logins")
+def test_logins():
+    """Only while testing: everyone who can log in, for the one-tap test login buttons. Off when going live."""
+    if not test_mode():
+        raise HTTPException(404, "Not available")
+    with db() as conn:
+        rows = conn.execute("select id, role, phone, login_id, name, godown_id from users where status in ('active','hold')").fetchall()
+        codes = {r["id"]: r["data"].get("code") for r in conn.execute("select id, data from records where kind='godown' and not deleted").fetchall()}
+    out = [{"id": r["id"], "role": r["role"], "name": r["name"], "identifier": r["login_id"] if r["role"] == "agent" and r["login_id"] else r["phone"],
+            "godown": codes.get(r["godown_id"])} for r in rows if (r["phone"] or r["login_id"])]
+    out.sort(key=lambda u: (ROLE_ORDER.get(u["role"], 9), u["godown"] or "", u["name"]))
+    return {"users": out}
+
+
 class OtpRequest(BaseModel):
     role: str
     identifier: str = Field(min_length=2, max_length=20)
@@ -141,6 +158,8 @@ def request_otp(body: OtpRequest):
             "select created_at from otp_codes where user_id = %s and created_at > %s order by created_at desc",
             (user["id"], t - timedelta(hours=1)),
         ).fetchall()
+        if test_mode():
+            recent = []  # while testing, switching people back and forth is never blocked
         if recent and t - recent[0]["created_at"] < RESEND_AFTER:
             wait = int((RESEND_AFTER - (t - recent[0]["created_at"])).total_seconds()) + 1
             return JSONResponse({"detail": f"Please wait {wait} seconds before asking again.", "retry_after": wait}, 429)

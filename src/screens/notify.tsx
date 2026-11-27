@@ -1,10 +1,11 @@
 // Notification bell and list, shared by every role.
 import React, { useMemo } from 'react';
-import { View, Text, Pressable } from 'react-native';
+import { View, Text, Pressable, Platform, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { C, F, R } from '../theme';
 import { Empty, IconBtn, Row, Screen, Small, fmtDate } from '../ui';
 import { isMine, useStore } from '../store';
+import { useAppInfo } from '../api';
 
 export function useMyNotes() {
   const { notes, role, me } = useStore();
@@ -13,7 +14,30 @@ export function useMyNotes() {
 
 export function Bell({ navigation }: { navigation: any }) {
   const unread = useMyNotes().filter(n => !n.read).length;
-  return <IconBtn name="notifications-outline" onPress={() => navigation.navigate('Notifications')} badge={unread || undefined} />;
+  return (
+    <Row gap={4}>
+      <SwitchUser />
+      <IconBtn name="notifications-outline" onPress={() => navigation.navigate('Notifications')} badge={unread || undefined} />
+    </Row>
+  );
+}
+
+/** Test mode only: a button on every screen's header to log out and pick another test person. */
+export function SwitchUser() {
+  const testMode = useAppInfo(s => s.testMode);
+  const logout = useStore(s => s.logout);
+  if (!testMode) return null;
+  const ask = () => {
+    if (Platform.OS === 'web') { if (globalThis.confirm?.('Switch to another user?') ?? true) logout(); return; }
+    Alert.alert('Switch user?', 'You will go back to the test logins.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Switch', onPress: logout }]);
+  };
+  return (
+    <Pressable onPress={ask} hitSlop={6} accessibilityLabel="Switch user"
+      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, height: 32, borderRadius: R.pill, borderWidth: 1, borderColor: C.gold, backgroundColor: pressed ? C.bg2 : C.bg })}>
+      <Ionicons name="swap-horizontal" size={15} color={C.maroon} />
+      <Text style={{ fontFamily: F.bodySemi, fontSize: 12, color: C.maroon }}>Switch</Text>
+    </Pressable>
+  );
 }
 
 export function NotificationsScreen({ navigation }: any) {

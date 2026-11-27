@@ -12,11 +12,24 @@ const POLL_MS = 8000;
 // The login token is kept in the browser's storage on the web, and in the phone's secure storage in the app.
 const secure = Platform.OS === 'web' ? null : (require('expo-secure-store') as typeof import('expo-secure-store'));
 const SECURE_KEY = 'shambhavi_token';
+const LEAVING_KEY = 'shambhavi_leaving'; // set while logging out, so a half-finished logout is finished next time
+const store = {
+  get: async (k: string) => { try { return secure ? await secure.getItemAsync(k) : globalThis.localStorage?.getItem(k) ?? null; } catch { return null; } },
+  set: async (k: string, v: string) => { try { secure ? await secure.setItemAsync(k, v) : localStorage.setItem(k, v); } catch { /* storage blocked */ } },
+  del: async (k: string) => { try { secure ? await secure.deleteItemAsync(k) : localStorage.removeItem(k); } catch { /* storage blocked */ } },
+};
 let token: string | null = null;
 try { token = Platform.OS === 'web' ? globalThis.localStorage?.getItem(TOKEN_KEY) ?? null : null; } catch { token = null; }
-const tokenReady: Promise<void> = secure
-  ? secure.getItemAsync(SECURE_KEY).then(t => { if (!token) token = t; }).catch(() => {})
-  : Promise.resolve();
+const tokenReady: Promise<void> = (async () => {
+  if (secure && !token) token = await store.get(SECURE_KEY);
+  const leaving = await store.get(LEAVING_KEY);
+  if (leaving) {
+    // The app was closed in the middle of logging out: finish it now, never log back in as that person.
+    if (token === leaving) { token = null; await store.del(secure ? SECURE_KEY : TOKEN_KEY); }
+    fetch(BASE + '/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${leaving}` } }).catch(() => {});
+    await store.del(LEAVING_KEY);
+  }
+})();
 export const setToken = (t: string | null) => {
   token = t;
   try {
@@ -76,6 +89,7 @@ async function registerPush() {
 /** Opening the app again: stay logged in if the server login is still valid. */
 export async function restoreLogin() {
   await tokenReady;
+  loadAppInfo();
   if (!token) return;
   try {
     const { user } = await call<{ user: ServerUser }>('/api/auth/me');
@@ -83,6 +97,21 @@ export async function restoreLogin() {
   } catch (e) {
     if ((e as ApiError).status === 401) setToken(null);
   }
+}
+
+// ---------------- test mode: one-tap logins while the family tries the app ----------------
+export const useAppInfo = create<{ testMode: boolean }>(() => ({ testMode: false }));
+export async function loadAppInfo() {
+  try { const h = await call<{ test_mode: boolean }>('/api/health'); useAppInfo.setState({ testMode: !!h.test_mode }); } catch { /* keep the last value */ }
+}
+export type TestLogin = { id: string; role: Role; name: string; identifier: string; godown?: string | null };
+export const getTestLogins = () => call<{ users: TestLogin[] }>('/api/test-logins').then(r => r.users);
+/** Test mode only: ask for a code and use it straight away, then open that person's app. */
+export async function quickLogin(u: TestLogin) {
+  const sent = await requestOtp(u.role, u.identifier);
+  if (!sent.test_code) throw new ApiError('Test logins are switched off. Please log in with your number.', 403, null);
+  const user = await verifyOtp(u.role, u.identifier, sent.test_code);
+  await startSession(user);
 }
 
 /** Order, bill, shop and godown numbers come from the server so two phones never share one.
@@ -237,17 +266,28 @@ useStore.subscribe((s, prev) => {
 
 function endSession() {
   clearInterval(pollTimer); clearTimeout(flushTimer);
-  const t = token; setToken(null);
+  const t = token;
+  token = null;
   const device = currentPushToken();
-  if (t) {
-    const headers = { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' };
-    // Stop notifications to this phone first, then end the login.
-    (device ? fetch(BASE + '/api/push/unregister', { method: 'POST', headers, body: JSON.stringify({ token: device }) }).catch(() => {}) : Promise.resolve())
-      .finally(() => fetch(BASE + '/api/auth/logout', { method: 'POST', headers }).catch(() => {}));
-  }
   pending.clear(); known.clear(); lastRev = 0;
-  applying = true;
-  useStore.setState({ orders: [], payments: [], ledger: [], customers: [], agents: [], staff: [], cash: [], notes: [], creditRequests: [], godowns: [], stock: [], minLevels: {}, me: '', phone: '' } as any);
-  applying = false;
   status('ok');
+  (async () => {
+    if (t) await store.set(LEAVING_KEY, t);          // if the app closes now, the logout is finished next time
+    await store.del(secure ? SECURE_KEY : TOKEN_KEY); // forget the login on this phone
+    if (t) {
+      const headers = { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' };
+      // Stop notifications to this phone first, then end the login on the server.
+      if (device) await fetch(BASE + '/api/push/unregister', { method: 'POST', headers, body: JSON.stringify({ token: device }) }).catch(() => {});
+      await fetch(BASE + '/api/auth/logout', { method: 'POST', headers }).catch(() => {});
+    }
+    await store.del(LEAVING_KEY);
+  })();
+  // Empty the data only after the logged-in screens have closed.
+  setTimeout(() => {
+    if (useStore.getState().role) return; // someone already logged in again
+    applying = true;
+    try {
+      useStore.setState({ orders: [], payments: [], ledger: [], customers: [], agents: [], staff: [], cash: [], notes: [], creditRequests: [], godowns: [], stock: [], minLevels: {}, me: '', phone: '' } as any);
+    } finally { applying = false; }
+  }, 0);
 }
