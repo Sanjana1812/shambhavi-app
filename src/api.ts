@@ -5,7 +5,7 @@ import { create } from 'zustand';
 import { useStore, Role, setReserved } from './store';
 import { getPushToken, currentPushToken } from './push';
 
-export const BASE = Platform.OS === 'web' ? '' : 'https://shambhavi-app.vercel.app';
+export const BASE = Platform.OS === 'web' ? '' : 'https://shambhavi-app-nine.vercel.app';
 const TOKEN_KEY = 'shambhavi.token';
 const POLL_MS = 8000;
 
